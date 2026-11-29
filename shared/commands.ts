@@ -172,6 +172,12 @@ import {
   automationIssueInput,
   automationRevokeInput,
 } from "./automation";
+import {
+  personalCredentialGrantPlanInput,
+  personalCredentialIssueInput,
+  personalCredentialPlanInput,
+  personalCredentialRevokeInput,
+} from "./personal-credentials";
 import { importPlanInput, importApplyInput } from "./import";
 import { updatePreferencesInput } from "./preferences";
 import {
@@ -1058,6 +1064,42 @@ export const commands = {
       "Apply the exact reviewed metadata import once with a stable receipt",
     readOnly: false,
   },
+  personal_credentials_list: {
+    schema: workspaceInput,
+    method: "personalCredentialsList",
+    title: "List personal credential grants in the selected workspace",
+    readOnly: true,
+  },
+  personal_credential_plan: {
+    schema: personalCredentialPlanInput,
+    method: "personalCredentialPlan",
+    title: "Review exact workspace grants for a personal credential",
+    readOnly: false,
+  },
+  personal_credential_issue: {
+    schema: personalCredentialIssueInput,
+    method: "personalCredentialIssue",
+    title: "Issue the reviewed personal credential value once",
+    readOnly: false,
+  },
+  personal_credential_grant_plan: {
+    schema: personalCredentialGrantPlanInput,
+    method: "personalCredentialGrantPlan",
+    title: "Review new workspace grants for an existing personal credential",
+    readOnly: false,
+  },
+  personal_credential_grant_apply: {
+    schema: personalCredentialIssueInput,
+    method: "personalCredentialGrantApply",
+    title: "Apply the exact reviewed workspace grants without rotating the personal credential",
+    readOnly: false,
+  },
+  personal_credential_revoke: {
+    schema: personalCredentialRevokeInput,
+    method: "personalCredentialRevoke",
+    title: "Revoke one personal credential grant or all grants owned by the caller",
+    readOnly: false,
+  },
   automation_credentials_list: {
     schema: workspaceInput,
     method: "automationCredentials",
@@ -1484,6 +1526,8 @@ export function commandAnnotations(name: string, readOnly: boolean) {
       "member_remove",
       "invitation_revoke",
       "automation_credential_revoke",
+      "personal_credential_grant_apply",
+      "personal_credential_revoke",
       "source_update",
       "publisher_credential_revoke",
       "github_source_update",
@@ -1592,6 +1636,7 @@ export function commandAnnotations(name: string, readOnly: boolean) {
         "invitation_create",
         "invitation_accept",
         "automation_credential_revoke",
+        "personal_credential_revoke",
         "activity_add",
         "goal_sync",
         "source_enroll",

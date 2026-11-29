@@ -71,8 +71,11 @@ HQ-issued bearer credentials use stable prefixes to identify their credential cl
 | --- | --- |
 | `hqa_` | Automation |
 | `hqp_` | Local publisher |
+| `hqu_` | Personal credential |
 
 Automation authority comes from the stored workspace and owner binding, live membership, expiry and revocation state, fixed profile, and scopes. Publisher authority comes from the stored workspace, owner, and source binding, live membership, expiry and revocation state, and enrolled repository scope.
+
+Personal credentials carry explicit workspace grants and are constrained by their owner's current role in each granted workspace. See [personal credentials](automation.md#personal-credentials) for reviewed issuance, scope changes, and revocation.
 
 A prefix is a recognition marker only. It grants no authority and must never replace digest lookup or live authorization. Prefix meanings are compatibility-sensitive; do not repurpose an existing prefix for another credential class.
 

@@ -24,12 +24,22 @@ If the response is interrupted, inspect the credential list by its name and stab
 
 Revocation preserves prior goals and journal entries. It is idempotent and cannot be undone. Live report authorization is checked inside the write, so a credential revoked between initial authentication and persistence cannot write. A response lost after a committed report is recovered by retrying the exact report, not by creating another journal event.
 
+## Personal credentials
+
+A personal credential lets your CLI or MCP read workspace information and edit metadata such as repository classifications and project associations. It acts on your behalf in a list of explicitly granted workspaces. HQ still checks your live role there. A Viewer can read, while an Operator or Owner can also edit. Removed memberships lose access. Provider operations, secret writes, and workspace administration use their existing authority.
+
+Sign in as a human Owner in every workspace you want to grant. Plan issuance with `personal_credential_plan`, using the review workspace as `workspaceId` and including it in `workspaceIds`. Supply a new `credentialId`, a label that identifies the client, and an expiry of 7, 30, or 90 days. Review the returned workspace names and scopes. Call `personal_credential_issue` with the review workspace, plan ID, and fingerprint. The response contains the token once. Use a trusted CLI session and direct the value into protected storage. Keep it out of shared MCP output, shell arguments, clipboard history, and logs.
+
+To add explicitly selected workspaces to an active token, use `personal_credential_grant_plan` and `personal_credential_grant_apply` from a human session. Select a new grant as the review workspace and use the existing credential ID. Only the credential owner can add grants, and they must be an Owner in every newly selected workspace. The token and expiration date stay the same. Rotate the credential to restore a revoked grant deliberately.
+
+An Owner can use `personal_credentials_list` to inspect grants and `personal_credential_revoke` to remove a grant in that workspace. The token owner can revoke the whole credential with `allWorkspaces: true`. Grant and revocation activity is journaled in each affected workspace. No token values appear in lists or Activity. Use `hq schema <command>` for input fields. A personal credential uses `HQ_TOKEN` for steady-state CLI or MCP use with the same Access ingress pair described below.
+
 ## Hosted transport
 
 For an Access-protected host, configure these values through a protected environment or credential store:
 
 - `HQ_URL`: the HTTPS workspace origin
-- `HQ_TOKEN`: the workspace Reporter, Reader, or enrolled Publisher credential
+- `HQ_TOKEN`: a personal credential, workspace Reporter or Reader, or enrolled Publisher credential
 - `HQ_ACCESS_CLIENT_ID` and `HQ_ACCESS_CLIENT_SECRET`: the separately approved Access service credential pair
 
 The shared CLI and stdio MCP client sends both `CF-Access-Client-Id` and `CF-Access-Client-Secret` on every machine request, alongside the HQ bearer in `Authorization`. The Access service credential passes only the ingress gate. It neither grants membership nor substitutes for the HQ token. The paired-header contract and Service Auth policy are described in [Cloudflare's service-token documentation](https://developers.cloudflare.com/cloudflare-one/access-controls/service-credentials/service-tokens/). Deployments must verify the actual policy, including alternate ingress, before relying on this flow.

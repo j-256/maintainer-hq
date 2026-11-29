@@ -295,6 +295,7 @@ export type Principal = {
   scopes?: Capability[];
   sourceId?: string;
   reporterId?: string;
+  personalGrants?: (Workspace & { tokenId: string })[];
 };
 export type Workspace = { id: string; name: string; role: Role };
 export type Project = z.infer<typeof projectSchema>;

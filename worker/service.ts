@@ -54,6 +54,7 @@ import { DependencyOperations } from "./dependency-operations";
 import { readWorkspaceAttention, readAttentionConnection } from "./attention";
 import { MembershipService } from "./membership";
 import { AutomationService } from "./automation";
+import { PersonalCredentials } from "./personal-credentials";
 import { ImportService } from "./import";
 import { ExpectationBulkService } from "./expectation-bulk";
 import { ProjectOrganizationService } from "./project-organization";
@@ -549,6 +550,24 @@ export class WorkspaceService {
   }
   invitationAccept(input: unknown) {
     return this.membership.accept(input);
+  }
+  personalCredentialsList(input: unknown) {
+    return new PersonalCredentials(this).list(input);
+  }
+  personalCredentialPlan(input: unknown) {
+    return new PersonalCredentials(this).plan(input);
+  }
+  personalCredentialIssue(input: unknown) {
+    return new PersonalCredentials(this).issue(input);
+  }
+  personalCredentialGrantPlan(input: unknown) {
+    return new PersonalCredentials(this).grantPlan(input);
+  }
+  personalCredentialGrantApply(input: unknown) {
+    return new PersonalCredentials(this).grantApply(input);
+  }
+  personalCredentialRevoke(input: unknown) {
+    return new PersonalCredentials(this).revoke(input);
   }
   automationCredentials(input: unknown) {
     return new AutomationService(this).list(input);

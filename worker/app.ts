@@ -13,7 +13,7 @@ import {
   commandAnnotations,
   type CommandName,
 } from "../shared/commands";
-import { LIMITS } from "../shared/domain";
+import { LIMITS, type Principal } from "../shared/domain";
 import { DomainError, errorResponse } from "./errors";
 import { WorkspaceService } from "./service";
 import type { Env, PrincipalResolver } from "./types";
@@ -110,6 +110,25 @@ function protectOrigin(request: Request, development: boolean) {
   }
 }
 
+function changedWorkspaces(
+  name: CommandName,
+  result: unknown,
+  workspaceId: string | undefined,
+): (string | undefined)[] {
+  switch (name) {
+    case "project_transfer_apply":
+      return [workspaceId, (result as TransferReceipt).destinationWorkspaceId];
+    case "personal_credential_issue":
+      return (result as { credential: { workspaceIds: string[] } }).credential.workspaceIds;
+    case "personal_credential_grant_apply":
+      return (result as { grantedWorkspaceIds: string[] }).grantedWorkspaceIds;
+    case "personal_credential_revoke":
+      return (result as { revokedWorkspaceIds: string[] }).revokedWorkspaceIds;
+    default:
+      return [workspaceId];
+  }
+}
+
 export function createApplication(
   resolvePrincipal: PrincipalResolver,
   development = false,
@@ -170,31 +189,44 @@ export function createApplication(
                   }),
                 )
             : undefined;
-          const service = new WorkspaceService(
-            env,
-            principal,
-            development,
-            Date.now,
-            kick,
-          );
+          const makeService = (actor: Principal) =>
+            new WorkspaceService(env, actor, development, Date.now, kick);
+          const grants = principal.personalGrants;
+          const unboundService = grants ? undefined : makeService(principal);
+          const forWorkspace = (workspaceId?: string) => {
+            if (unboundService) return unboundService;
+            const grant = grants?.find((candidate) => candidate.id === workspaceId);
+            if (!grant)
+              throw new DomainError("not_found", "Workspace not found", 404);
+            return makeService({
+              subject: principal.subject,
+              displayName: principal.displayName,
+              expiresAt: principal.expiresAt,
+              scopes: principal.scopes,
+              workspaceId: grant.id,
+              tokenId: grant.tokenId,
+            });
+          };
+          if (
+            grants &&
+            url.pathname !== "/api/session" &&
+            url.pathname !== "/api/events" &&
+            url.pathname !== "/mcp" &&
+            !url.pathname.startsWith("/api/commands/")
+          )
+            throw new DomainError("forbidden", "This credential requires a workspace command", 403);
           const execute = async (name: CommandName, input: unknown) => {
             const command = commands[name];
-            const result = await service[command.method](input);
+            const workspaceId =
+              input &&
+              typeof input === "object" &&
+              "workspaceId" in input &&
+              typeof input.workspaceId === "string"
+                ? input.workspaceId
+                : undefined;
+            const result = await forWorkspace(workspaceId)[command.method](input);
             if (!command.readOnly) {
-              const workspaceId =
-                input &&
-                typeof input === "object" &&
-                "workspaceId" in input &&
-                typeof input.workspaceId === "string"
-                  ? input.workspaceId
-                  : undefined;
-              const workspaces =
-                name === "project_transfer_apply"
-                  ? [
-                      workspaceId,
-                      (result as TransferReceipt).destinationWorkspaceId,
-                    ]
-                  : [workspaceId];
+              const workspaces = changedWorkspaces(name, result, workspaceId);
               const delivery = Promise.all(
                 [...new Set(workspaces)].map((id) =>
                   deliverWorkspacePush(env, id),
@@ -206,26 +238,29 @@ export function createApplication(
             return result;
           };
           if (appManifestCallback) {
-            return await completeGitHubAppManifest(request, service);
+            return await completeGitHubAppManifest(request, forWorkspace());
           } else if (url.pathname === GITHUB_APP_MANIFEST_FORM && request.method === "GET") {
-            return await renderGitHubAppManifest(request, service);
+            return await renderGitHubAppManifest(request, forWorkspace());
           } else if (url.pathname === "/api/github-apps/input" && request.method === "POST") {
             diagnostic.operation = "github_app_private_input";
-            const result = await uploadGitHubAppMaterial(request, service, Object.fromEntries(url.searchParams) as {workspaceId: string; planId: string});
+            const result = await uploadGitHubAppMaterial(request, forWorkspace(), Object.fromEntries(url.searchParams) as {workspaceId: string; planId: string});
             response = Response.json(result);
             const delivery = Promise.all(result.review.impact.affectedWorkspaceIds.map(workspaceId => deliverWorkspacePush(env, workspaceId)));
             if (context) context.waitUntil(delivery);
             else await delivery;
           } else if (url.pathname === "/api/session" && request.method === "GET") {
             diagnostic.operation = "session";
-            response = Response.json(await service.session());
+            const session = await forWorkspace(grants?.[0]?.id).session();
+            if (grants)
+              session.workspaces = grants.map(({ id, name, role }) => ({ id, name, role }));
+            response = Response.json(session);
           } else if (/^\/api\/hooks\/lifecycle-input\/[^/]+$/.test(url.pathname) && request.method === "POST") {
             diagnostic.operation = "hooks_lifecycle_private_input";
-            response = Response.json(await new HookLifecycle(service).supply(request, url.pathname.split("/").at(-1)!));
+            response = Response.json(await new HookLifecycle(forWorkspace()).supply(request, url.pathname.split("/").at(-1)!));
           } else if (url.pathname === "/api/hooks/handoff/private" && request.method === "POST") {
             diagnostic.operation = "hooks_handoff_private";
             const body = z.object({ action: z.enum(["adopt_plan", "reveal", "export"]), input: z.unknown() }).strict().parse(await readJson(request));
-            const handoff = new HookHandoff(service);
+            const handoff = new HookHandoff(forWorkspace());
             response = Response.json(body.action === "adopt_plan" ? await handoff.plan(body.input, true) : await handoff.private(body.action, body.input));
           } else if (
             (url.pathname === "/api/secrets/input" ||
@@ -244,14 +279,14 @@ export function createApplication(
                 : "secrets_private_input";
             response = Response.json(
               transientInput
-                ? await new SecretOperations(service).supply(
+                ? await new SecretOperations(forWorkspace()).supply(
                     request,
                     Object.fromEntries(url.searchParams),
                   )
                 : await (
                     credentialInput
-                      ? new ProviderCredentials(service)
-                      : new SecretReviews(service)
+                      ? new ProviderCredentials(forWorkspace())
+                      : new SecretReviews(forWorkspace())
                   ).upload(request, Object.fromEntries(url.searchParams)),
             );
             const delivery = deliverWorkspacePush(
@@ -296,7 +331,8 @@ export function createApplication(
                       .parse(query.memberRevision),
                   });
             const { workspaceId } = subscription ?? workspaceInput.parse(query);
-            const memberRevision = await authorizeHooks(service, workspaceId);
+            const eventService = forWorkspace(workspaceId);
+            const memberRevision = await authorizeHooks(eventService, workspaceId);
             if (!env.WORKSPACE_EVENTS)
               throw new DomainError(
                 "push_unavailable",
@@ -320,7 +356,7 @@ export function createApplication(
                   ...socketIdentityHeader({
                     workspaceId,
                     subject: principal.subject,
-                    tokenId: principal.tokenId ?? null,
+                    tokenId: eventService.principal.tokenId ?? null,
                     memberRevision,
                     expiresAt,
                     ...(subscription
