@@ -1,6 +1,7 @@
 import { applyD1Migrations, env } from "cloudflare:test";
 import { beforeAll, expect, it } from "vitest";
 import { CAPABILITY, DEFAULT_EXPECTATIONS } from "../shared/domain";
+import { PERSONAL_CREDENTIAL_LIMITS } from "../shared/personal-credentials";
 import { createApplication } from "../worker/app";
 import { createProductionPrincipalResolver } from "../worker/auth";
 import { credentialHash } from "../worker/credential-hash";
@@ -11,7 +12,8 @@ const bindings = env as unknown as Env & {
 };
 const db = bindings.HQ_DB;
 const token = "hqu_" + "a".repeat(64);
-const app = createApplication(createProductionPrincipalResolver());
+const resolvePrincipal = createProductionPrincipalResolver();
+const app = createApplication(resolvePrincipal);
 
 beforeAll(() => applyD1Migrations(db, bindings.TEST_MIGRATIONS));
 
@@ -101,15 +103,25 @@ it("uses the same personal bearer with separate live grants and write authority"
   expect((await create("beta", "denied")).status).toBe(403);
   expect((await request("/api/commands/workspace_view", { workspaceId: "beta", view: "workspace" })).status).toBe(200);
 
-  await db.prepare("UPDATE credentials SET revoked_at=? WHERE id='grant-beta'").bind(createdAt).run();
+  let authReads = 0;
+  const sessionDuringRevocation = createApplication(async (input, env) => {
+    const principal = await resolvePrincipal(input, env);
+    if (++authReads === 1)
+      await db.prepare("UPDATE credentials SET revoked_at=? WHERE id='grant-alpha'").bind(createdAt).run();
+    return principal;
+  });
+  const survivingSession = await sessionDuringRevocation.fetch(new Request("https://hq.example/api/session", {
+    headers: { Authorization: "Bearer " + token },
+  }), bindings);
+  expect(survivingSession.status).toBe(200);
+  expect(await survivingSession.json()).toMatchObject({ workspaces: [{ id: "beta", role: "viewer" }] });
   expect(
-    (await request("/api/commands/workspace_view", { workspaceId: "beta", view: "workspace" })).status,
+    (await request("/api/commands/workspace_view", { workspaceId: "alpha", view: "workspace" })).status,
   ).toBe(404);
-  expect((await create("alpha", "still-allowed")).status).toBe(200);
   const expiredAt = new Date(Date.now() - 1000).toISOString();
   await db.batch([
     db.prepare("UPDATE personal_credentials SET expires_at=? WHERE id='personal'").bind(expiredAt),
-    db.prepare("UPDATE credentials SET expires_at=? WHERE id='grant-alpha'").bind(expiredAt),
+    db.prepare("UPDATE credentials SET expires_at=? WHERE id='grant-beta'").bind(expiredAt),
   ]);
   expect((await request("/api/session")).status).toBe(401);
 });
@@ -180,9 +192,15 @@ it("issues exactly the reviewed workspaces and lets an administrator revoke only
   });
   expect(grantReview.status).toBe(200);
   const grantPlan = await grantReview.json() as typeof plan;
+  expect(grantPlan).toMatchObject({
+    credential: { id: fields.credentialId, name: fields.name, expiresAt: expect.any(String) },
+  });
   const extraGrant = { workspaceId: "east", planId: grantPlan.planId, fingerprint: grantPlan.fingerprint };
   expect((await command("personal_credential_grant_apply", extraGrant)).status).toBe(200);
   expect((await command("personal_credential_grant_apply", extraGrant)).status).toBe(409);
+  expect((await command("personal_credential_grant_plan", {
+    workspaceId: "east", credentialId: fields.credentialId, workspaceIds: ["east"],
+  })).status).toBe(409);
   expect(
     (await request("/api/commands/workspace_view", { workspaceId: "east", view: "workspace" }, issued)).status,
   ).toBe(200);
@@ -192,8 +210,22 @@ it("issues exactly the reviewed workspaces and lets an administrator revoke only
   expect((await command("personal_credential_revoke", revoke, "other")).status).toBe(200);
   const session = await request("/api/session", undefined, issued);
   expect(await session.json()).toMatchObject({ workspaces: [{ id: "east" }, { id: "north" }] });
+  const later = new Date(Date.now() + 60_000).toISOString();
+  await db.batch([
+    db.prepare(
+      `WITH RECURSIVE sequence(n) AS (SELECT 1 UNION ALL SELECT n+1 FROM sequence WHERE n<?)
+       INSERT INTO personal_credentials (id,owner_subject,name,token_hash,created_at,expires_at,revoked_at)
+       SELECT 'old-'||n,'james','History','root-'||n,?,?,? FROM sequence`,
+    ).bind(PERSONAL_CREDENTIAL_LIMITS.HISTORY, later, later, later),
+    db.prepare(
+      `INSERT INTO credentials (id,workspace_id,owner_subject,name,token_hash,scopes_json,created_at,expires_at,revoked_at,personal_credential_id)
+       SELECT 'grant-'||id,'north',owner_subject,name,'child-'||id,'["read","metadata:write"]',created_at,expires_at,revoked_at,id
+       FROM personal_credentials WHERE id LIKE 'old-%'`,
+    ),
+  ]);
   const listing = await command("personal_credentials_list", { workspaceId });
-  expect(await listing.json()).toMatchObject([{ id: fields.credentialId, name: fields.name }]);
+  const listed = await listing.json() as { id: string; name: string }[];
+  expect(listed[0]).toMatchObject({ id: fields.credentialId, name: fields.name });
   expect((await command("personal_credential_revoke", { ...revoke, workspaceId, allWorkspaces: true })).status).toBe(200);
   expect((await request("/api/session", undefined, issued)).status).toBe(401);
 });

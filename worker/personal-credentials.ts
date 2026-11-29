@@ -77,8 +77,9 @@ export class PersonalCredentials {
        WHERE c.workspace_id=? AND EXISTS (
          SELECT 1 FROM members WHERE workspace_id=c.workspace_id AND subject=? AND role='owner'
        )
-       ORDER BY p.created_at DESC, p.id LIMIT ?`,
-    ).bind(workspaceId, this.context.principal.subject, PERSONAL_CREDENTIAL_LIMITS.HISTORY)
+       ORDER BY (p.revoked_at IS NULL AND c.revoked_at IS NULL AND p.expires_at>?) DESC,
+         c.created_at DESC, p.id LIMIT ?`,
+    ).bind(workspaceId, this.context.principal.subject, new Date(this.context.now()).toISOString(), PERSONAL_CREDENTIAL_LIMITS.HISTORY)
       .all<{ id: string; name: string; owner: string; createdAt: string; expiresAt: string; revokedAt: string | null }>();
     return results;
   }
@@ -113,6 +114,23 @@ export class PersonalCredentials {
     const createdAt = new Date(now()).toISOString();
     const expiresAt = new Date(now() + LIMITS.PLAN_TTL_MS).toISOString();
     const expiry = this.sessionExpiry();
+    const credential = kind === PLAN_KIND.GRANT
+      ? await db.prepare(
+          `SELECT id,name,expires_at AS expiresAt FROM personal_credentials
+           WHERE id=? AND owner_subject=? AND revoked_at IS NULL AND expires_at>? AND ${ACTIVE_GRANT}`,
+        ).bind(fields.credentialId, actor.subject, createdAt)
+          .first<{ id: string; name: string; expiresAt: string }>()
+      : null;
+    if (kind === PLAN_KIND.GRANT) {
+      if (!credential)
+        throw new DomainError("not_found", "Active personal credential not found", 404);
+      const conflictGrant = await db.prepare(
+        `SELECT 1 FROM credentials WHERE personal_credential_id=?
+         AND workspace_id IN (SELECT value FROM json_each(?))`,
+      ).bind(credential.id, JSON.stringify(fields.workspaceIds)).first();
+      if (conflictGrant)
+        throw new DomainError("conflict", "Choose workspaces that have never been granted to this credential", 409);
+    }
     const credentialAvailable = kind === PLAN_KIND.ISSUE
       ? "NOT EXISTS (SELECT 1 FROM personal_credentials WHERE id=?)"
       : `EXISTS (SELECT 1 FROM personal_credentials WHERE id=? AND owner_subject=?
@@ -138,6 +156,7 @@ export class PersonalCredentials {
       fingerprint,
       actor: actor.displayName,
       workspaces: memberships.map(({ id, name }) => ({ id, name })),
+      ...(credential ? { credential } : {}),
       scopes: PERSONAL_CREDENTIAL_SCOPES,
       expiresAt,
     };
@@ -326,9 +345,16 @@ export class PersonalCredentials {
          WHERE p.id=? AND c.write_id=?`,
       ).bind(actor.subject, actor.displayName, timestamp, credentialId, writeId),
     ]);
-    return {
-      id: credentialId,
-      revokedWorkspaceIds: results[0].results.map(({ workspaceId }) => workspaceId).sort(),
-    };
+    const revokedWorkspaceIds = results[0].results.map(({ workspaceId }) => workspaceId).sort();
+    if (!revokedWorkspaceIds.length) {
+      this.human();
+      const satisfied = await db.prepare(
+        `SELECT 1 FROM personal_credentials p JOIN credentials c ON c.personal_credential_id=p.id
+         WHERE p.id=? AND c.workspace_id=? AND ${access} AND ${LIVE_HUMAN}
+           AND (p.revoked_at IS NOT NULL OR (?=0 AND c.revoked_at IS NOT NULL))`,
+      ).bind(credentialId, workspaceId, ...subjectArgs, expiry, expiry, Number(Boolean(allWorkspaces))).first();
+      if (!satisfied) conflict();
+    }
+    return { id: credentialId, revokedWorkspaceIds };
   }
 }

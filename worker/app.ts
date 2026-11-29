@@ -34,6 +34,7 @@ import { SecretOperations } from "./secret-operations";
 import { ProviderCredentials } from "./provider-credentials";
 import { reapSecretInputs } from "./secret-private-input";
 import { emitDiagnostic } from "./diagnostics";
+import { ownPreferences } from "./preferences";
 import type { TransferReceipt } from "../shared/project-transfers";
 
 async function readJson(request: Request) {
@@ -250,10 +251,19 @@ export function createApplication(
             else await delivery;
           } else if (url.pathname === "/api/session" && request.method === "GET") {
             diagnostic.operation = "session";
-            const session = await forWorkspace(grants?.[0]?.id).session();
-            if (grants)
-              session.workspaces = grants.map(({ id, name, role }) => ({ id, name, role }));
-            response = Response.json(session);
+            if (grants) {
+              const live = await resolvePrincipal(request, env);
+              if (!live.personalGrants?.length || live.subject !== principal.subject)
+                throw new DomainError("unauthorized", "This personal credential has no active session", 401);
+              response = Response.json({
+                principal: { subject: live.subject, displayName: live.displayName },
+                workspaces: live.personalGrants.map(({ id, name, role }) => ({ id, name, role })),
+                development,
+                preferences: await ownPreferences(env.HQ_DB, live.subject),
+              });
+            } else {
+              response = Response.json(await forWorkspace().session());
+            }
           } else if (/^\/api\/hooks\/lifecycle-input\/[^/]+$/.test(url.pathname) && request.method === "POST") {
             diagnostic.operation = "hooks_lifecycle_private_input";
             response = Response.json(await new HookLifecycle(forWorkspace()).supply(request, url.pathname.split("/").at(-1)!));

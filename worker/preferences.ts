@@ -8,31 +8,35 @@ import {
 import { DomainError } from "./errors";
 import type { WorkspaceService } from "./service";
 
+export async function ownPreferences(db: D1Database, subject: string): Promise<PreferenceRecord> {
+  const row = await db
+    .prepare(
+      "SELECT preferences_json AS data, revision, updated_at AS updatedAt FROM user_preferences WHERE subject=?",
+    )
+    .bind(subject)
+    .first<{
+      data: string;
+      revision: number;
+      updatedAt: string;
+    }>();
+  return row
+    ? {
+        preferences: preferencesSchema.parse(JSON.parse(row.data)),
+        revision: row.revision,
+        updatedAt: row.updatedAt,
+      }
+    : {
+        preferences: { ...DEFAULT_PREFERENCES },
+        revision: 0,
+        updatedAt: null,
+      };
+}
+
 export class PreferenceService {
   constructor(readonly context: WorkspaceService) {}
 
-  async own(): Promise<PreferenceRecord> {
-    const row = await this.context.db
-      .prepare(
-        "SELECT preferences_json AS data, revision, updated_at AS updatedAt FROM user_preferences WHERE subject=?",
-      )
-      .bind(this.context.principal.subject)
-      .first<{
-        data: string;
-        revision: number;
-        updatedAt: string;
-      }>();
-    return row
-      ? {
-          preferences: preferencesSchema.parse(JSON.parse(row.data)),
-          revision: row.revision,
-          updatedAt: row.updatedAt,
-        }
-      : {
-          preferences: { ...DEFAULT_PREFERENCES },
-          revision: 0,
-          updatedAt: null,
-        };
+  own(): Promise<PreferenceRecord> {
+    return ownPreferences(this.context.db, this.context.principal.subject);
   }
 
   async get(input: unknown) {
