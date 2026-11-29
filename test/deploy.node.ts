@@ -168,6 +168,7 @@ test("local D1 restoration preserves exact exported rows before migrating", { ti
     const wr = async (args: string[], network: boolean) => {
       assert.equal(network, false);
       assert.ok(!args.includes("--remote"));
+      assert.ok(!args.includes("--file"), "Rehearsal must avoid unbounded Wrangler SQL batches");
       return (await execute(process.execPath, [resolve("node_modules/wrangler/bin/wrangler.js"), ...args], { cwd: directory, env, timeout: 60_000, maxBuffer: 4 * 1024 * 1024 })).stdout;
     };
     await rehearseDatabase(process.cwd(), backup, join(directory, "state"), config, wr);
@@ -189,19 +190,27 @@ test("stale service bindings are rejected before migration or upload", async () 
   await assert.rejects(checkTarget(target, "synthetic", providerFetch()), /service binding/);
 });
 
-test("SQLite restoration projections distinguish text after embedded NUL bytes", async () => {
-  const directory = await mkdtemp(join(tmpdir(), "hq-null-projection-"));
-  try {
-    const projections: string[] = [];
-    for (const suffix of ["first", "second"]) {
-      const path = join(directory, suffix + ".sql");
-      await writeFile(path, `CREATE TABLE example (value TEXT); INSERT INTO example VALUES ('same' || char(0) || '${suffix}');`);
-      const result = spawnSync("python3", ["scripts/deployment-rehearsal.py", path], { encoding: "utf8" });
-      assert.equal(result.status, 0, result.stderr);
-      projections.push(result.stdout);
-    }
-    assert.notEqual(projections[0], projections[1]);
-  } finally { await rm(directory, { recursive: true }); }
+test("the local rehearsal comparison checks embedded NUL bytes and duplicate rows", () => {
+  const result = spawnSync("python3", ["-c", `
+import runpy
+import sqlite3
+compare = runpy.run_path("scripts/deployment-rehearsal.py")["compare"]
+source = sqlite3.connect(":memory:")
+restored = sqlite3.connect(":memory:")
+for database in (source, restored):
+    database.execute("CREATE TABLE example (value TEXT)")
+source.executemany("INSERT INTO example VALUES (?)", [("same\\x00first",)] * 2)
+for values in ([("same\\x00first",), ("same\\x00second",)], [("same\\x00first",)]):
+    restored.execute("DELETE FROM example")
+    restored.executemany("INSERT INTO example VALUES (?)", values)
+    try:
+        compare(source, restored)
+    except ValueError as error:
+        assert str(error) == "Restored database rows differ from the export"
+    else:
+        raise AssertionError("A changed row or duplicate count was accepted")
+`], { encoding: "utf8" });
+  assert.equal(result.status, 0, result.stderr);
 });
 
 test("remote failure diagnostics retain known migration names and error categories without supplied values", async () => {

@@ -6,6 +6,7 @@ import { randomUUID } from "node:crypto";
 import { execFile } from "node:child_process";
 import { promisify } from "node:util";
 import { createServer } from "node:net";
+import { fileURLToPath } from "node:url";
 import { parse } from "jsonc-parser";
 import { confinedPath, xdgRoot, profileFile, privateDirectory, DeploymentPathError } from "./deployment-paths";
 import { wranglerDiagnostics } from "./deployment-diagnostics";
@@ -158,26 +159,12 @@ async function smokeConfiguration(origin: string, config: z.infer<typeof configu
   }
   return clientConfiguration(origin, false, await secret(store.tokenService), undefined, await secret(store.accessClientIdService), await secret(store.accessClientSecretService));
 }
-const quote = (name: string) => '"' + name.replaceAll('"', '""') + '"';
-export function sqliteValueProjection(column: string) {
-  const name = quote(column);
-  return `CASE typeof(${name}) WHEN 'text' THEN 'text:' || hex(CAST(${name} AS BLOB)) WHEN 'blob' THEN 'blob:' || hex(${name}) WHEN 'real' THEN 'real:' || printf('%!.26g', ${name}) ELSE typeof(${name}) || ':' || quote(${name}) END`;
-}
 const sqlResults = (text: string) => z.array(z.object({ success: z.literal(true), results: z.array(z.record(z.string(), z.unknown())) })).parse(JSON.parse(text));
 
 export async function rehearseDatabase(root: string, backup: string, persist: string, config: string, wr: (args: string[], network: boolean) => Promise<string>) {
-  const snapshot = z.array(z.object({ name: z.string(), columns: z.array(z.string()), rows: z.array(z.array(z.string())) })).parse(JSON.parse(await command("python3", [join(root, "scripts/deployment-rehearsal.py"), backup], root, localEnvironment())));
-  if (!snapshot.length) throw new DeploymentError("Export contains no application tables");
-  await wr(["d1", "execute", "HQ_DB", "--local", "--config", config, "--persist-to", persist, "--file", backup], false);
-  const queries = snapshot.map(table => `SELECT ${table.columns.map((column, index) => `${sqliteValueProjection(column)} AS c${index}`).join(",")} FROM ${quote(table.name)};`);
-  const comparison = join(dirname(backup), "restore-comparison.sql");
-  await writeFile(comparison, queries.join("\n"), { mode: 0o600 });
-  const results = sqlResults(await wr(["d1", "execute", "HQ_DB", "--local", "--config", config, "--persist-to", persist, "--file", comparison, "--json"], false));
-  if (results.length !== snapshot.length) throw new DeploymentError("Restored database table inventory differs from the export");
-  for (const [index, table] of snapshot.entries()) {
-    const rows = results[index].results.map(row => table.columns.map((_, index) => row["c" + index])).sort((a, b) => JSON.stringify(a).localeCompare(JSON.stringify(b)));
-    if (JSON.stringify(rows) !== JSON.stringify(table.rows.sort((a, b) => JSON.stringify(a).localeCompare(JSON.stringify(b))))) throw new DeploymentError("Restored database rows differ from the export");
-  }
+  await wr(["d1", "execute", "HQ_DB", "--local", "--config", config, "--persist-to", persist, "--command", "CREATE TABLE hq_deployment_rehearsal_marker (marker TEXT);"], false);
+  const helper = fileURLToPath(new URL("./deployment-rehearsal.py", import.meta.url));
+  await command("python3", [helper, backup, persist], root, localEnvironment());
   await wr(["d1", "migrations", "apply", "HQ_DB", "--local", "--config", config, "--persist-to", persist], false);
   const result = sqlResults(await wr(["d1", "execute", "HQ_DB", "--local", "--config", config, "--persist-to", persist, "--command", "PRAGMA quick_check; PRAGMA foreign_key_check;", "--json"], false));
   if (result.length !== 2 || result[0].results.length !== 1 || Object.values(result[0].results[0])[0] !== "ok" || result[1].results.length) throw new DeploymentError("Migrated rehearsal database integrity check failed");
@@ -233,7 +220,7 @@ export async function deploy(root: string, mode: DeploymentMode, options: { prof
   const wrangler = join(root, "node_modules/wrangler/bin/wrangler.js");
   const artifact = join(run, "artifact");
   const config = join(artifact, "wrangler.json");
-  const wr = async (args: string[], network: boolean) => command(process.execPath, [wrangler, ...args], artifact, network ? remote : local, undefined, {
+  const wr = async (args: string[], network: boolean) => command(process.execPath, [wrangler, ...args], run, network ? remote : local, undefined, {
     path: join(run, "wrangler-failure.json"),
     operation: args[0] === "deploy" ? "upload" : args.slice(0, 3).join(" "),
     migrations: mode === "app" ? (await readdir(join(artifact, "migrations"))).filter(name => /^\d{4}_[a-z0-9_]+\.sql$/.test(name)) : [],
