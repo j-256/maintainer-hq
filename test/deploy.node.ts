@@ -161,7 +161,8 @@ test("local D1 restoration preserves exact exported rows before migrating", { ti
     await mkdir(join(directory, "migrations"));
     await writeFile(join(directory, "migrations/0001.sql"), "ALTER TABLE synthetic ADD COLUMN extra TEXT;\n");
     const config = join(directory, "wrangler.json");
-    const backup = join(directory, "backup.sql");
+    const backup = join(directory, "database.sql");
+    const persist = join(directory, "rehearsal");
     await writeFile(config, JSON.stringify({ name: "synthetic-rehearsal", compatibility_date: "2026-09-07", d1_databases: [{ binding: "HQ_DB", database_name: "synthetic", database_id: "11111111-1111-4111-8111-111111111111", migrations_dir: "migrations" }] }));
     await writeFile(backup, "CREATE TABLE synthetic (id TEXT PRIMARY KEY, text TEXT, value BLOB); INSERT INTO synthetic VALUES ('one', '  retained whitespace\n', X'0001FF');\n");
     const env = { PATH: process.env.PATH, HOME: process.env.HOME, CLOUDFLARE_API_TOKEN: "", CLOUDFLARE_ACCOUNT_ID: "1".repeat(32), WRANGLER_SEND_METRICS: "false", CI: "true" };
@@ -171,8 +172,8 @@ test("local D1 restoration preserves exact exported rows before migrating", { ti
       assert.ok(!args.includes("--file"), "Rehearsal must avoid unbounded Wrangler SQL batches");
       return (await execute(process.execPath, [resolve("node_modules/wrangler/bin/wrangler.js"), ...args], { cwd: directory, env, timeout: 60_000, maxBuffer: 4 * 1024 * 1024 })).stdout;
     };
-    await rehearseDatabase(process.cwd(), backup, join(directory, "state"), config, wr);
-    const data = JSON.parse(await wr(["d1", "execute", "HQ_DB", "--local", "--config", config, "--persist-to", join(directory, "state"), "--command", "SELECT extra FROM synthetic", "--json"], false));
+    await rehearseDatabase(directory, config, wr);
+    const data = JSON.parse(await wr(["d1", "execute", "HQ_DB", "--local", "--config", config, "--persist-to", persist, "--command", "SELECT extra FROM synthetic", "--json"], false));
     assert.deepEqual(data[0].results, [{ extra: null }]);
   } finally { await rm(directory, { recursive: true }); }
 });

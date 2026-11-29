@@ -82,7 +82,9 @@ def restore(export, persist):
 
 if __name__ == "__main__":
     try:
-        restore(Path(sys.argv[1]), Path(sys.argv[2]).resolve())
+        if len(sys.argv) != 1:
+            raise ValueError("Rehearsal uses fixed paths in the deployment run directory")
+        restore(Path("database.sql"), Path.cwd() / "rehearsal")
     except Exception:
         print("Private export restoration or comparison failed", file=sys.stderr)
         sys.exit(1)

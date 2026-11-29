@@ -161,10 +161,11 @@ async function smokeConfiguration(origin: string, config: z.infer<typeof configu
 }
 const sqlResults = (text: string) => z.array(z.object({ success: z.literal(true), results: z.array(z.record(z.string(), z.unknown())) })).parse(JSON.parse(text));
 
-export async function rehearseDatabase(root: string, backup: string, persist: string, config: string, wr: (args: string[], network: boolean) => Promise<string>) {
+export async function rehearseDatabase(run: string, config: string, wr: (args: string[], network: boolean) => Promise<string>) {
+  const persist = join(run, "rehearsal");
   await wr(["d1", "execute", "HQ_DB", "--local", "--config", config, "--persist-to", persist, "--command", "CREATE TABLE hq_deployment_rehearsal_marker (marker TEXT);"], false);
   const helper = fileURLToPath(new URL("./deployment-rehearsal.py", import.meta.url));
-  await command("python3", [helper, backup, persist], root, localEnvironment());
+  await command("python3", [helper], run, localEnvironment());
   await wr(["d1", "migrations", "apply", "HQ_DB", "--local", "--config", config, "--persist-to", persist], false);
   const result = sqlResults(await wr(["d1", "execute", "HQ_DB", "--local", "--config", config, "--persist-to", persist, "--command", "PRAGMA quick_check; PRAGMA foreign_key_check;", "--json"], false));
   if (result.length !== 2 || result[0].results.length !== 1 || Object.values(result[0].results[0])[0] !== "ok" || result[1].results.length) throw new DeploymentError("Migrated rehearsal database integrity check failed");
@@ -227,7 +228,6 @@ export async function deploy(root: string, mode: DeploymentMode, options: { prof
   });
   const npm = async (script: string, env: NodeJS.ProcessEnv = local) => command("npm", ["run", script], root, env, join(run, script.replaceAll(":", "-") + ".log"));
   const backup = join(run, "database.sql");
-  const persist = join(run, "rehearsal");
   let artifactFingerprint = "";
   let docsSeal: Record<string, string> = {};
   let previous: TargetSnapshot;
@@ -278,7 +278,7 @@ export async function deploy(root: string, mode: DeploymentMode, options: { prof
             await chmod(backup, 0o600);
           }
           break;
-        case "rehearse": await rehearseDatabase(root, backup, persist, config, wr); break;
+        case "rehearse": await rehearseDatabase(run, config, wr); break;
         case "recheck": {
           await verify();
           const current = await checkTarget(target, token!);
