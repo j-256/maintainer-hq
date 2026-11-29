@@ -1,7 +1,9 @@
+import { HQ_CREDENTIAL_PREFIX } from "../shared/credentials";
+import { PERSONAL_CREDENTIAL_LIMITS, PERSONAL_CREDENTIAL_SCOPES } from "../shared/personal-credentials";
 import { credentialIsCurrentSql } from "./credential-expiry";
 import { createRemoteJWKSet, customFetch, jwtVerify } from "jose";
 import { z } from "zod";
-import { CAPABILITY, type Principal } from "../shared/domain";
+import { CAPABILITY, type Principal, type Workspace } from "../shared/domain";
 import { DomainError } from "./errors";
 import type { Env } from "./types";
 import { credentialHash } from "./credential-hash";
@@ -120,6 +122,48 @@ export function accessConfiguration(env: Env) {
   }
 }
 
+async function resolvePersonalCredential(
+  db: D1Database,
+  hash: string,
+  timestamp: string,
+): Promise<Principal> {
+  const { results } = await db.prepare(
+    `SELECT p.owner_subject AS subject, p.name AS credentialName, p.expires_at AS expiresAt,
+        m.display_name AS displayName, m.role, w.id, w.name, c.id AS tokenId
+      FROM personal_credentials p
+      JOIN credentials c ON c.personal_credential_id=p.id AND c.owner_subject=p.owner_subject
+      JOIN members m ON m.workspace_id=c.workspace_id AND m.subject=c.owner_subject
+      JOIN workspaces w ON w.id=m.workspace_id
+      WHERE p.token_hash=? AND p.revoked_at IS NULL AND p.expires_at>?
+        AND c.revoked_at IS NULL AND c.expires_at=p.expires_at
+      ORDER BY w.name, w.id LIMIT ?`,
+  ).bind(hash, timestamp, PERSONAL_CREDENTIAL_LIMITS.WORKSPACES + 1)
+    .all<Workspace & {
+      subject: string;
+      credentialName: string;
+      displayName: string;
+      expiresAt: string;
+      tokenId: string;
+    }>();
+  const first = results[0];
+  const expiresAt = Date.parse(first?.expiresAt ?? "");
+  if (!first || !Number.isFinite(expiresAt) || results.length > PERSONAL_CREDENTIAL_LIMITS.WORKSPACES)
+    throw new DomainError(
+      "unauthorized",
+      "This personal credential is invalid, expired, or has no active grants",
+      401,
+    );
+  return {
+    subject: first.subject,
+    displayName: first.displayName + " via " + first.credentialName,
+    expiresAt,
+    scopes: [...PERSONAL_CREDENTIAL_SCOPES],
+    personalGrants: results.map(({ id, name, role, tokenId }) => ({
+      id, name, role, tokenId,
+    })),
+  };
+}
+
 export function createProductionPrincipalResolver(
   fetcher: typeof fetch = (input, init) => fetch(input, init),
   now: () => number = Date.now,
@@ -137,9 +181,12 @@ export function createProductionPrincipalResolver(
         authorization.length > AUTH_LIMITS.BEARER_BYTES
       )
         throw new DomainError("unauthorized", "Sign in to continue", 401);
-      const hash = await credentialHash(authorization.slice(7));
+      const bearer = authorization.slice(7);
+      const hash = await credentialHash(bearer);
+      if (bearer.startsWith(HQ_CREDENTIAL_PREFIX.PERSONAL))
+        return resolvePersonalCredential(env.HQ_DB, hash, new Date(now()).toISOString());
       const row = await env.HQ_DB.prepare(
-        `SELECT c.id, c.workspace_id, c.owner_subject, c.scopes_json, c.source_id, c.reporter_id, c.automation_profile, c.name, c.expires_at, m.display_name FROM credentials c JOIN members m ON m.workspace_id = c.workspace_id AND m.subject = c.owner_subject WHERE c.token_hash = ? AND c.revoked_at IS NULL AND ${credentialIsCurrentSql("?")}`,
+        `SELECT c.id, c.workspace_id, c.owner_subject, c.scopes_json, c.source_id, c.reporter_id, c.automation_profile, c.name, c.expires_at, m.display_name FROM credentials c JOIN members m ON m.workspace_id = c.workspace_id AND m.subject = c.owner_subject WHERE c.token_hash = ? AND c.personal_credential_id IS NULL AND c.revoked_at IS NULL AND ${credentialIsCurrentSql("?")}`,
       )
         .bind(hash, new Date(now()).toISOString())
         .first<{
