@@ -11,6 +11,74 @@ for (const viewport of [
   { width: 390, height: 844 },
 ]) {
   for (const theme of ["light", "dark"]) {
+    test(`custom automation review at ${viewport.width}px in ${theme}`, async ({ page, request }) => {
+      await page.setViewportSize(viewport);
+      await page.addInitScript(
+        (value) => localStorage.setItem("hq.theme.v1", value),
+        theme,
+      );
+      await page.goto("/settings/automation");
+      await page.getByRole("button", { name: "Create credential", exact: true }).click();
+      const dialog = page.getByRole("dialog");
+      const name = `Custom browser scheduler ${viewport.width} ${theme} ${Date.now()}`;
+      await dialog.getByLabel("Credential name").fill(name);
+      const read = dialog.getByRole("checkbox", { name: "Read workspace" });
+      const activity = dialog.getByRole("checkbox", { name: "Publish activity" });
+      const goals = dialog.getByRole("checkbox", { name: "Sync goals" });
+      const schedule = dialog.getByRole("checkbox", { name: "Pause or resume GitHub collection" });
+      const reporterId = dialog.getByLabel("Reporter ID", { exact: true });
+      await expect(activity).toBeChecked();
+      await expect(goals).toBeChecked();
+      await dialog.getByRole("combobox", { name: "Permission profile" }).click();
+      await page.getByRole("option", { name: "Custom", exact: true }).click();
+      await expect(read).not.toBeChecked();
+      await expect(activity).not.toBeChecked();
+      await expect(goals).not.toBeChecked();
+      await expect(schedule).not.toBeChecked();
+      await expect(reporterId).toHaveCount(0);
+
+      await activity.focus();
+      await page.keyboard.press("Space");
+      await expect(reporterId).toBeVisible();
+      await dialog.getByRole("button", { name: "Review permissions" }).click();
+      await expect(reporterId).toBeFocused();
+      await expect(dialog.getByRole("alert")).toContainText("reporter ID");
+      await reporterId.fill("local-agent");
+      await activity.uncheck();
+      await expect(reporterId).toHaveCount(0);
+      await goals.check();
+      await expect(reporterId).toHaveValue("local-agent");
+      await goals.uncheck();
+      await expect(reporterId).toHaveCount(0);
+
+      const profile = dialog.getByRole("combobox", { name: "Permission profile" });
+      await profile.click();
+      await page.getByRole("option", { name: "GitHub Scheduler", exact: true }).click();
+      await expect(schedule).toBeChecked();
+      await expect(read).not.toBeChecked();
+      await read.focus();
+      await page.keyboard.press("Space");
+      await expect(profile).toContainText("Custom");
+      expect((await new AxeBuilder({ page }).analyze()).violations).toEqual([]);
+      expect(await dialog.evaluate((element) => element.scrollWidth <= element.clientWidth)).toBe(true);
+      await dialog.getByRole("button", { name: "Review permissions" }).click();
+      await expect(dialog.getByRole("heading", { name: "Review automation access" })).toBeVisible();
+      await expect(dialog.getByRole("list", { name: "Permissions" }).getByRole("listitem")).toHaveText([
+        "Read workspace",
+        "Pause or resume GitHub collection",
+      ]);
+      await expect(dialog.getByText("30 days from issuance", { exact: true })).toBeVisible();
+      await expect(dialog.getByText("Reporter ID", { exact: true })).toHaveCount(0);
+      await dialog.getByRole("button", { name: "Create reviewed credential" }).click();
+      await expect(dialog.getByRole("heading", { name: "Save this credential" })).toBeVisible();
+      await dialog.getByRole("button", { name: "I have saved the credential" }).click();
+      expect((await credentials(request)).find((entry) => entry.name === name)).toMatchObject({
+        profile: "custom",
+        reporterId: null,
+        scopes: [CAPABILITY.READ, CAPABILITY.GITHUB_SOURCE_SCHEDULE],
+      });
+    });
+
     test(`permanent Reader creation and revocation at ${viewport.width}px in ${theme}`, async ({
       page,
       request,
@@ -71,9 +139,8 @@ for (const viewport of [
       await expect(
         dialog.getByRole("definition").filter({ hasText: /^No expiry$/ }),
       ).toBeVisible();
-      await expect(
-        dialog.getByText("Exact permissions: read", { exact: true }),
-      ).toBeVisible();
+      await expect(dialog.getByRole("list", { name: "Permissions" }).getByRole("listitem"))
+        .toHaveText(["Read workspace"]);
       expect((await new AxeBuilder({ page }).analyze()).violations).toEqual([]);
       expect(
         await page.evaluate(
@@ -178,9 +245,8 @@ test("automation review, one-time value, navigation guard, live reporting, and r
   await expect(
     dialog.getByRole("heading", { name: "Review automation access" }),
   ).toBeVisible();
-  await expect(
-    dialog.getByText("Exact permissions: activity:write, goals:write"),
-  ).toBeVisible();
+  await expect(dialog.getByRole("list", { name: "Permissions" }).getByRole("listitem"))
+    .toHaveText(["Publish activity", "Sync goals"]);
   await dialog.getByRole("button", { name: "Back to edit" }).click();
   await expect(dialog.getByLabel("Reporter ID")).toHaveValue(
     "browser-reporter",
@@ -284,9 +350,8 @@ test("lost issuance response offers inspection and revocation without re-reveali
   await page.getByRole("option", { name: "Reader", exact: true }).click();
   await expect(dialog.getByLabel("Reporter ID")).toHaveCount(0);
   await dialog.getByRole("button", { name: "Review permissions" }).click();
-  await expect(
-    dialog.getByText("Exact permissions: read", { exact: true }),
-  ).toBeVisible();
+  await expect(dialog.getByRole("list", { name: "Permissions" }).getByRole("listitem"))
+    .toHaveText(["Read workspace"]);
   await dialog
     .getByRole("button", { name: "Create reviewed credential" })
     .click();

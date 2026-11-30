@@ -238,7 +238,8 @@ export class GitHubSources {
       );
   }
   private async authorizeSourceRead(workspaceId: string) {
-    if (this.context.principal.scopes?.includes(CAPABILITY.GITHUB_SOURCE_SCHEDULE))
+    const scopes = this.context.principal.scopes;
+    if (scopes?.includes(CAPABILITY.GITHUB_SOURCE_SCHEDULE) && !scopes.includes(CAPABILITY.READ))
       await this.authorizeScheduling(workspaceId);
     else
       await this.context.authorize(workspaceId);
