@@ -169,7 +169,7 @@ test("Access service transport validates pairs and modes and keeps development c
         "id",
         "bad\nvalue",
       ),
-    /header-safe/,
+    /safe for HTTP headers/,
   );
   assert.throws(
     () =>
@@ -181,7 +181,7 @@ test("Access service transport validates pairs and modes and keeps development c
         "id",
         "x".repeat(1025),
       ),
-    /header-safe/,
+    /safe for HTTP headers/,
   );
   assert.throws(
     () =>
@@ -242,6 +242,8 @@ test("the real CLI sends Access and workspace credentials through one transport 
   });
   assert.equal(gateDenied.status, 1);
   assert.match(gateDenied.stderr, /sign-in page or non-API response/);
+  assert.match(gateDenied.stderr, /Cloudflare service token/);
+  assert.doesNotMatch(gateDenied.stderr, /sign in again/);
   assert.doesNotMatch(gateDenied.stderr, /synthetic-private-proxy-body/);
   const workspaceDenied = run({
     ...transportEnvironment,
@@ -550,6 +552,7 @@ test("human CLI and MCP transport uses an explicit Access cookie without bearer 
     "X-HQ-Client": "cli",
   });
   const original = globalThis.fetch;
+  let response = Response.json({ state: "unavailable" });
   globalThis.fetch = async (url, init) => {
     assert.equal(
       String(url),
@@ -561,12 +564,23 @@ test("human CLI and MCP transport uses an explicit Access cookie without bearer 
       configured.headers.Cookie,
     );
     assert.equal(new Headers(init?.headers).get("Origin"), configured.origin);
-    return Response.json({ state: "unavailable" });
+    return response;
   };
   try {
     assert.deepEqual(await callCommand(configured, "setup_status", {}), {
       state: "unavailable",
     });
+    response = new Response("<html>synthetic-private-proxy-body</html>", {
+      headers: { "Content-Type": "text/html" },
+    });
+    await assert.rejects(
+      callCommand(configured, "setup_status", {}),
+      (error: Error) => {
+        assert.match(error.message, /sign in again with Cloudflare/);
+        assert.doesNotMatch(error.message, /service token|synthetic-private-proxy-body/);
+        return true;
+      },
+    );
   } finally {
     globalThis.fetch = original;
   }

@@ -60,11 +60,11 @@ Use `--input -` to read command metadata from stdin. Secret values are not ordin
 
 Configure `HQ_URL` and one deliberate credential mode through protected environment configuration:
 
-- Unattended clients use an enrolled `HQ_TOKEN` and the paired Access ingress credentials `HQ_ACCESS_CLIENT_ID` and `HQ_ACCESS_CLIENT_SECRET`
-- A human session uses short-lived `HQ_ACCESS_TOKEN` instead; clear the automation variables before changing modes
-- Isolated local development uses an explicit loopback URL and `--dev`, which suppresses real credentials
+- **Human sign-in** uses `HQ_ACCESS_TOKEN`, your short-lived Cloudflare sign-in session. HQ checks your live workspace role.
+- **Unattended automation** uses `HQ_TOKEN`, your HQ credential. For a Cloudflare-protected workspace, also set the Cloudflare service token pair `HQ_ACCESS_CLIENT_ID` and `HQ_ACCESS_CLIENT_SECRET`.
+- **Local development** uses an explicit loopback URL and `--dev`, which suppresses credential variables.
 
-The client rejects mixed modes, insecure remote transport, and credential-bearing redirects. The Access service pair admits a request at the edge; the HQ token still needs the exact workspace scope. See [automation access](automation.md).
+The Cloudflare service token lets an unattended client reach HQ. The HQ token controls what the client can do. The client rejects mixed modes, insecure remote transport, and credential-bearing redirects. See [automation access](automation.md#hosted-transport).
 
 ## MCP transports
 

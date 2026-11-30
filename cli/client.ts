@@ -17,6 +17,13 @@ export const CLIENT_LIMITS = Object.freeze({
   REQUEST_TIMEOUT_MS: 15000,
 });
 
+export const AUTHENTICATION_HELP = [
+  "Environment: HQ_URL sets the workspace origin.",
+  "Human sign-in: Set HQ_ACCESS_TOKEN to your Cloudflare sign-in session.",
+  "Unattended automation: Set HQ_TOKEN to your HQ credential. For Cloudflare-protected HQ, also set the Cloudflare service token pair HQ_ACCESS_CLIENT_ID and HQ_ACCESS_CLIENT_SECRET.",
+  "Use one mode per process. Never pass credentials as command arguments.",
+].join("\n");
+
 export class ClientError extends Error {
   constructor(
     message: string,
@@ -66,17 +73,17 @@ export function clientConfiguration(
     );
   if (!development && token && accessToken)
     throw new ClientError(
-      "Choose HQ_TOKEN for automation or HQ_ACCESS_TOKEN for a signed-in human session, not both",
+      "Choose HQ_TOKEN for unattended automation or HQ_ACCESS_TOKEN for a Cloudflare sign-in session, not both",
       2,
     );
   if (!development && Boolean(accessClientId) !== Boolean(accessClientSecret))
     throw new ClientError(
-      "Set both HQ_ACCESS_CLIENT_ID and HQ_ACCESS_CLIENT_SECRET for the Access service gate",
+      "Set both HQ_ACCESS_CLIENT_ID and HQ_ACCESS_CLIENT_SECRET for the Cloudflare service token",
       2,
     );
   if (!development && accessToken && (accessClientId || accessClientSecret))
     throw new ClientError(
-      "Choose a human HQ_ACCESS_TOKEN session or automation Access service credentials, not both",
+      "Use HQ_ACCESS_TOKEN for human sign-in or the Cloudflare service token pair for unattended automation, not both",
       2,
     );
   if (
@@ -89,12 +96,12 @@ export function clientConfiguration(
     )
   )
     throw new ClientError(
-      "Access service credentials must be bounded header-safe values",
+      "Cloudflare service token values must be bounded and safe for HTTP headers",
       2,
     );
   if (!development && !token && !accessToken)
     throw new ClientError(
-      "Set HQ_TOKEN for an enrolled workspace credential or HQ_ACCESS_TOKEN for a signed-in human session; use --dev only for loopback",
+      "Set HQ_TOKEN for unattended automation or HQ_ACCESS_TOKEN for a Cloudflare sign-in session. Use --dev for loopback only",
       2,
     );
   if (
@@ -104,7 +111,7 @@ export function clientConfiguration(
       !/^[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+$/.test(accessToken))
   )
     throw new ClientError(
-      "HQ_ACCESS_TOKEN must be a bounded Access application session token",
+      "HQ_ACCESS_TOKEN must be a bounded Cloudflare sign-in session token",
       2,
     );
   if (
@@ -174,8 +181,16 @@ export async function callCommand(
     "application/json"
   ) {
     await response.body?.cancel();
+    let guidance = "";
+    if (configuration.headers.Cookie) {
+      guidance = " If the session expired, sign in again with Cloudflare and update HQ_ACCESS_TOKEN.";
+    } else if (configuration.headers.Authorization) {
+      guidance = " If Cloudflare protects this workspace, check the Cloudflare service token pair HQ_ACCESS_CLIENT_ID and HQ_ACCESS_CLIENT_SECRET.";
+    }
     throw new ClientError(
-      "The workspace returned a sign-in page or non-API response. Check your Access session or paired service credentials. An interrupted write may have succeeded; inspect before issuing a replacement credential.",
+      "The workspace returned a sign-in page or non-API response." +
+        guidance +
+        " An interrupted write may have succeeded. Inspect the workspace before retrying.",
     );
   }
   if (!response.ok) {

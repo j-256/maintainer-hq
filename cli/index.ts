@@ -4,7 +4,7 @@ import { Command, CommanderError } from "commander";
 import { readFile } from "node:fs/promises";
 import { z } from "zod";
 import { commands, type CommandName } from "../shared/commands";
-import { callCommand, clientConfiguration, ClientError } from "./client";
+import { AUTHENTICATION_HELP, callCommand, clientConfiguration, ClientError } from "./client";
 import { LIMITS } from "../shared/domain";
 import { readPrivateValue, supplySecretInput } from "./secret-input";
 import { supplyProviderCredentialInput } from "./provider-credential-input";
@@ -30,7 +30,7 @@ const program = new Command()
   )
   .addHelpText(
     "after",
-    "\nEnvironment: HQ_URL sets the origin. Use HQ_TOKEN for an enrolled automation credential or HQ_ACCESS_TOKEN for a signed-in human Access session, never both. For an Access-protected automation origin, also set the paired HQ_ACCESS_CLIENT_ID and HQ_ACCESS_CLIENT_SECRET. Never pass secrets as command arguments. Credential issuance returns a one-time value on stdout; use a private destination.\nExit statuses: 0 success/help, 1 runtime failure, 2 usage/precondition error. Requires Node.js and installed project dependencies.\nExamples:\n  npm run cli -- --url http://127.0.0.1:5178 --dev call activity_list -i input.json\n  npm run cli -- schema goal_sync\n\nInput is one JSON object. Use schema <command> for exact fields, types, and bounds. Workspace operations require workspaceId; account onboarding commands use the verified identity. Goal sync preserves objective verbatim, including whitespace. Reuse eventId when retrying an activity write.",
+    "\n" + AUTHENTICATION_HELP + "\nCredential issuance returns a one-time value on stdout. Use a private destination.\nExit statuses: 0 success/help, 1 runtime failure, 2 usage/precondition error. Requires Node.js and installed project dependencies.\nExamples:\n  npm run cli -- --url http://127.0.0.1:5178 --dev call activity_list -i input.json\n  npm run cli -- schema goal_sync\n\nInput is one JSON object. Use schema <command> for exact fields, types, and bounds. Workspace operations require workspaceId; account onboarding commands use the verified identity. Goal sync preserves objective verbatim, including whitespace. Reuse eventId when retrying an activity write.",
   )
   .exitOverride();
 
