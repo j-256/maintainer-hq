@@ -38,6 +38,32 @@ test("a failed stage retains a safe receipt and never runs subsequent operations
   } finally { await rm(directory, { recursive: true }); }
 });
 
+test("a failing npm check reports its active script and keeps raw output in the private log", async t => {
+  const directory = await mkdtemp(join(tmpdir(), "hq-deploy-check-"));
+  try {
+    await writeFile(join(directory, "package.json"), JSON.stringify({
+      name: "maintainer-hq",
+      version: "1.0.0",
+      scripts: {
+        check: "npm run typecheck && npm run build",
+        typecheck: "node -e \"console.log('check-output'); console.error('check-error'); process.exit(42)\"",
+        build: "node -e \"console.log('unexpected-build')\"",
+      },
+    }));
+    const log = join(directory, "check.log");
+    const progress = t.mock.method(process.stderr, "write", () => true);
+    const { runDeploymentCheck } = await import("../scripts/deployment");
+    await assert.rejects(runDeploymentCheck("check", directory, { ...process.env, npm_config_loglevel: "silent" }, log), /exit 42/);
+
+    const output = progress.mock.calls.map(call => call.arguments[0]).join("");
+    assert.match(output, /hq-deploy: checks: npm run check\n/);
+    assert.match(output, /hq-deploy: checks: npm run typecheck\n/);
+    assert.match(output, /hq-deploy: checks: npm run typecheck failed after \d+s/);
+    assert.doesNotMatch(output, /check-output|check-error|npm run build/);
+    assert.match(await readFile(log, "utf8"), /check-output[\s\S]*check-error/);
+  } finally { await rm(directory, { recursive: true }); }
+});
+
 test("saved configuration requires paths, not inline credentials", async () => {
   const directory = await mkdtemp(join(tmpdir(), "hq-deploy-config-"));
   try {
