@@ -29,7 +29,7 @@ const reviewWorkspaceError = {
 
 export const personalCredentialPlanInput = personalCredentialWorkspaces.extend({
   name: z.string().trim().min(1).max(80),
-  expiresInDays: z.union([z.literal(7), z.literal(30), z.literal(90)]),
+  expiresInDays: z.union([z.literal(7), z.literal(30), z.literal(90)]).nullable(),
 }).refine(includesReviewWorkspace, reviewWorkspaceError);
 
 export const personalCredentialGrantPlanInput = personalCredentialWorkspaces

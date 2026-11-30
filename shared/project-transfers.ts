@@ -107,7 +107,7 @@ export type TransferCredentialAccess = {
   profile: string | null;
   sourceId: string | null;
   scopes: string[];
-  expiresAt: string;
+  expiresAt: string | null;
 };
 export type TransferResource = {
   kind: "hook" | "monitor" | "secret";

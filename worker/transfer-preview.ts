@@ -1,3 +1,4 @@
+import { credentialIsCurrentSql } from "./credential-expiry";
 import { HOOK_HANDOFF_KIND } from "../shared/hook-handoff";
 import {
   CAPABILITY,
@@ -210,7 +211,7 @@ export async function buildTransferPreview(
       ),
     db
       .prepare(
-        "SELECT workspace_id AS workspaceId,name,owner_subject AS owner,automation_profile AS profile,source_id AS sourceId,scopes_json AS scopesJson,expires_at AS expiresAt FROM credentials WHERE workspace_id IN (?,?) AND revoked_at IS NULL AND expires_at>? ORDER BY workspace_id,id LIMIT ?",
+        `SELECT workspace_id AS workspaceId,name,owner_subject AS owner,automation_profile AS profile,source_id AS sourceId,scopes_json AS scopesJson,expires_at AS expiresAt FROM credentials c WHERE workspace_id IN (?,?) AND revoked_at IS NULL AND ${credentialIsCurrentSql("?")} ORDER BY workspace_id,id LIMIT ?`,
       )
       .bind(
         workspaceId,

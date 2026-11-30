@@ -1,6 +1,6 @@
 import { HQ_CREDENTIAL_PREFIX } from "../shared/credentials";
 import { PERSONAL_CREDENTIAL_LIMITS, PERSONAL_CREDENTIAL_SCOPES } from "../shared/personal-credentials";
-import { credentialIsCurrentSql } from "./credential-expiry";
+import { credentialIsCurrentSql, personalCredentialIsCurrentSql } from "./credential-expiry";
 import { createRemoteJWKSet, customFetch, jwtVerify } from "jose";
 import { z } from "zod";
 import { CAPABILITY, type Principal, type Workspace } from "../shared/domain";
@@ -134,20 +134,20 @@ async function resolvePersonalCredential(
       JOIN credentials c ON c.personal_credential_id=p.id AND c.owner_subject=p.owner_subject
       JOIN members m ON m.workspace_id=c.workspace_id AND m.subject=c.owner_subject
       JOIN workspaces w ON w.id=m.workspace_id
-      WHERE p.token_hash=? AND p.revoked_at IS NULL AND p.expires_at>?
-        AND c.revoked_at IS NULL AND c.expires_at=p.expires_at
+      WHERE p.token_hash=? AND p.revoked_at IS NULL AND ${personalCredentialIsCurrentSql("?")}
+        AND c.revoked_at IS NULL AND c.expires_at IS p.expires_at
       ORDER BY w.name, w.id LIMIT ?`,
   ).bind(hash, timestamp, PERSONAL_CREDENTIAL_LIMITS.WORKSPACES + 1)
     .all<Workspace & {
       subject: string;
       credentialName: string;
       displayName: string;
-      expiresAt: string;
+      expiresAt: string | null;
       tokenId: string;
     }>();
   const first = results[0];
-  const expiresAt = Date.parse(first?.expiresAt ?? "");
-  if (!first || !Number.isFinite(expiresAt) || results.length > PERSONAL_CREDENTIAL_LIMITS.WORKSPACES)
+  const expiresAt = first?.expiresAt == null ? undefined : Date.parse(first.expiresAt);
+  if (!first || (expiresAt !== undefined && !Number.isFinite(expiresAt)) || results.length > PERSONAL_CREDENTIAL_LIMITS.WORKSPACES)
     throw new DomainError(
       "unauthorized",
       "This personal credential is invalid, expired, or has no active grants",

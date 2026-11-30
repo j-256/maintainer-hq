@@ -10,6 +10,7 @@ import {
   personalCredentialPlanInput,
   personalCredentialRevokeInput,
 } from "../shared/personal-credentials";
+import { credentialIsCurrentSql, personalCredentialIsCurrentSql } from "./credential-expiry";
 import { credentialHash } from "./credential-hash";
 import { DomainError } from "./errors";
 import type { WorkspaceService } from "./service";
@@ -29,12 +30,12 @@ const LIVE_OWNERS = `NOT EXISTS (
 const WORKSPACE_CAPACITY = `NOT EXISTS (
   SELECT 1 FROM json_each(?) g WHERE (
     SELECT count(*) FROM credentials c WHERE c.workspace_id=json_extract(g.value,'$.id')
-      AND c.personal_credential_id IS NOT NULL AND c.revoked_at IS NULL AND c.expires_at>?
+      AND c.personal_credential_id IS NOT NULL AND c.revoked_at IS NULL AND ${credentialIsCurrentSql("?")}
   )>=?
 )`;
 const ACTIVE_GRANT = `EXISTS (
   SELECT 1 FROM credentials c JOIN members m ON m.workspace_id=c.workspace_id AND m.subject=c.owner_subject
-  WHERE c.personal_credential_id=personal_credentials.id AND c.revoked_at IS NULL
+  WHERE c.personal_credential_id=p.id AND c.revoked_at IS NULL
 )`;
 const reviewInput = z.object({
   grants: z.array(z.object({ id: idSchema, revision: z.number().int() }).strict())
@@ -77,10 +78,10 @@ export class PersonalCredentials {
        WHERE c.workspace_id=? AND EXISTS (
          SELECT 1 FROM members WHERE workspace_id=c.workspace_id AND subject=? AND role='owner'
        )
-       ORDER BY (p.revoked_at IS NULL AND c.revoked_at IS NULL AND p.expires_at>?) DESC,
+       ORDER BY (p.revoked_at IS NULL AND c.revoked_at IS NULL AND ${personalCredentialIsCurrentSql("?")}) DESC,
          c.created_at DESC, p.id LIMIT ?`,
     ).bind(workspaceId, this.context.principal.subject, new Date(this.context.now()).toISOString(), PERSONAL_CREDENTIAL_LIMITS.HISTORY)
-      .all<{ id: string; name: string; owner: string; createdAt: string; expiresAt: string; revokedAt: string | null }>();
+      .all<{ id: string; name: string; owner: string; createdAt: string; expiresAt: string | null; revokedAt: string | null }>();
     return results;
   }
 
@@ -116,10 +117,10 @@ export class PersonalCredentials {
     const expiry = this.sessionExpiry();
     const credential = kind === PLAN_KIND.GRANT
       ? await db.prepare(
-          `SELECT id,name,expires_at AS expiresAt FROM personal_credentials
-           WHERE id=? AND owner_subject=? AND revoked_at IS NULL AND expires_at>? AND ${ACTIVE_GRANT}`,
+          `SELECT id,name,expires_at AS expiresAt FROM personal_credentials p
+           WHERE id=? AND owner_subject=? AND revoked_at IS NULL AND ${personalCredentialIsCurrentSql("?")} AND ${ACTIVE_GRANT}`,
         ).bind(fields.credentialId, actor.subject, createdAt)
-          .first<{ id: string; name: string; expiresAt: string }>()
+          .first<{ id: string; name: string; expiresAt: string | null }>()
       : null;
     if (kind === PLAN_KIND.GRANT) {
       if (!credential)
@@ -133,8 +134,8 @@ export class PersonalCredentials {
     }
     const credentialAvailable = kind === PLAN_KIND.ISSUE
       ? "NOT EXISTS (SELECT 1 FROM personal_credentials WHERE id=?)"
-      : `EXISTS (SELECT 1 FROM personal_credentials WHERE id=? AND owner_subject=?
-           AND revoked_at IS NULL AND expires_at>? AND ${ACTIVE_GRANT})`;
+      : `EXISTS (SELECT 1 FROM personal_credentials p WHERE id=? AND owner_subject=?
+           AND revoked_at IS NULL AND ${personalCredentialIsCurrentSql("?")} AND ${ACTIVE_GRANT})`;
     const credentialArgs = kind === PLAN_KIND.ISSUE
       ? [fields.credentialId]
       : [fields.credentialId, actor.subject, createdAt];
@@ -231,7 +232,8 @@ export class PersonalCredentials {
       ).bind(timestamp, planId, credentialId, writeId),
       db.prepare(
         `INSERT INTO activity (id,workspace_id,actor_subject,actor_name,type,title,summary,created_at)
-         SELECT lower(hex(randomblob(16))),c.workspace_id,p.owner_subject,?,?,?,p.name,?
+         SELECT lower(hex(randomblob(16))),c.workspace_id,p.owner_subject,?,?,?,
+           p.name || CASE WHEN p.expires_at IS NULL THEN ' (no expiry)' ELSE '' END,?
          FROM credentials c JOIN personal_credentials p ON p.id=c.personal_credential_id
          WHERE p.id=? AND c.write_id=?`,
       ).bind(
@@ -247,7 +249,9 @@ export class PersonalCredentials {
     const { actor, fields, planId, createdAt, guard } = await this.reviewed(
       input, PLAN_KIND.ISSUE, personalCredentialPlanInput,
     );
-    const expiresAt = new Date(this.context.now() + fields.expiresInDays * AUTOMATION_LIMITS.DAY_MS).toISOString();
+    const expiresAt = fields.expiresInDays === null
+      ? null
+      : new Date(this.context.now() + fields.expiresInDays * AUTOMATION_LIMITS.DAY_MS).toISOString();
     const token = HQ_CREDENTIAL_PREFIX.PERSONAL + Array.from(
       crypto.getRandomValues(new Uint8Array(32)),
       (byte) => byte.toString(16).padStart(2, "0"),
@@ -285,15 +289,15 @@ export class PersonalCredentials {
     const writeId = crypto.randomUUID();
     const results = await this.context.db.batch([
       this.context.db.prepare(
-        `UPDATE personal_credentials SET grant_write_id=?
+        `UPDATE personal_credentials AS p SET grant_write_id=?
          WHERE id=? AND owner_subject=? AND revoked_at IS NULL
-           AND expires_at>? AND julianday(expires_at)>julianday('now')
+           AND ${personalCredentialIsCurrentSql("?", true)}
            AND ${ACTIVE_GRANT} AND ${guard.sql}
            AND NOT EXISTS (
-             SELECT 1 FROM credentials WHERE personal_credential_id=personal_credentials.id
+             SELECT 1 FROM credentials WHERE personal_credential_id=p.id
                AND workspace_id IN (SELECT value FROM json_each(?))
            )
-           AND (SELECT count(*) FROM credentials WHERE personal_credential_id=personal_credentials.id)+?<=?`,
+           AND (SELECT count(*) FROM credentials WHERE personal_credential_id=p.id)+?<=?`,
       ).bind(
         writeId, fields.credentialId, actor.subject, createdAt, ...guard.values,
         JSON.stringify(fields.workspaceIds), fields.workspaceIds.length, PERSONAL_CREDENTIAL_LIMITS.WORKSPACES,
