@@ -6,6 +6,7 @@ import { randomUUID } from "node:crypto";
 import { execFile } from "node:child_process";
 import { promisify } from "node:util";
 import { createServer } from "node:net";
+import { createInterface } from "node:readline";
 import { fileURLToPath } from "node:url";
 import { parse } from "jsonc-parser";
 import { confinedPath, xdgRoot, profileFile, privateDirectory, DeploymentPathError } from "./deployment-paths";
@@ -17,7 +18,9 @@ import { checkTarget, assertUploaded, smokeApplication, smokeDocs, type Target, 
 
 const execute = promisify(execFile);
 const COMMAND_TIMEOUT_MS = 30 * 60 * 1000;
+const CHECK_PROGRESS_INTERVAL_MS = 30_000;
 const OUTPUT_LIMIT = 64 * 1024 * 1024;
+const CHECK_SCRIPT_BANNER = /^> (?:maintainer-hq|hq-documentation)@\S+ (check:dependencies|typecheck|test|build|check:publication)$/;
 const ASSET_FILE_BYTES = 25 * 1024 * 1024;
 const ASSET_FILES = 20_000;
 const MAX_ASSET_DEPTH = 20;
@@ -119,9 +122,18 @@ function localEnvironment(): NodeJS.ProcessEnv {
   for (const key of Object.keys(environment)) if (/^(HQ_|CLOUDFLARE_|WRANGLER_ENV$|CLOUDFLARE_ENV$)/.test(key)) delete environment[key as keyof typeof environment];
   return { ...environment, CLOUDFLARE_API_TOKEN: "", CLOUDFLARE_ACCOUNT_ID: "1".repeat(32) };
 }
-async function command(file: string, args: string[], cwd: string, env: NodeJS.ProcessEnv, logPath?: string, failureLog?: { path: string; operation: string; migrations: string[] }) {
+async function command(file: string, args: string[], cwd: string, env: NodeJS.ProcessEnv, options: {
+  logPath?: string;
+  failureLog?: { path: string; operation: string; migrations: string[] };
+  onStdoutLine?: (line: string) => void;
+} = {}) {
+  const { logPath, failureLog, onStdoutLine } = options;
   try {
-    const result = await execute(file, args, { cwd, env, timeout: COMMAND_TIMEOUT_MS, maxBuffer: OUTPUT_LIMIT });
+    const running = execute(file, args, { cwd, env, timeout: COMMAND_TIMEOUT_MS, maxBuffer: OUTPUT_LIMIT });
+    if (onStdoutLine && running.child.stdout) {
+      createInterface({ input: running.child.stdout, crlfDelay: Infinity }).on("line", onStdoutLine);
+    }
+    const result = await running;
     if (logPath) await writeFile(logPath, result.stdout + result.stderr, { mode: 0o600 });
     return result.stdout;
   } catch (error) {
@@ -134,6 +146,36 @@ async function command(file: string, args: string[], cwd: string, env: NodeJS.Pr
       ...wranglerDiagnostics((failure.stdout ?? "") + (failure.stderr ?? ""), failureLog.migrations),
     }, null, 2) + "\n", { mode: 0o600 });
     throw new DeploymentError("Deployment subprocess failed" + (typeof failure.code === "number" ? " (exit " + failure.code + ")" : " or exceeded its resource/time limit") + (logPath ? "; inspect " + logPath : failureLog ? "; inspect " + failureLog.path : "; private command output is suppressed"));
+  }
+}
+export async function runDeploymentCheck(script: string, root: string, env: NodeJS.ProcessEnv, logPath: string) {
+  const report = (message: string) => process.stderr.write(`hq-deploy: checks: npm run ${message}\n`);
+  const elapsed = (start: number) => `${Math.floor((performance.now() - start) / 1000)}s`;
+  const started = performance.now();
+  let activeScript = script;
+  let activeSince = started;
+  report(script);
+  const heartbeat = setInterval(() => report(`${activeScript} still running (${elapsed(activeSince)})`), CHECK_PROGRESS_INTERVAL_MS);
+  try {
+    await command("npm", ["run", script], root, { ...env, npm_config_loglevel: "notice" }, {
+      logPath,
+      onStdoutLine(line) {
+        // Use only known npm script names so subprocess output stays in the private log
+        const nestedScript = CHECK_SCRIPT_BANNER.exec(line)?.[1];
+        if (nestedScript && nestedScript !== activeScript) {
+          activeScript = nestedScript;
+          activeSince = performance.now();
+          report(activeScript);
+          heartbeat.refresh();
+        }
+      },
+    });
+    report(`${script} completed in ${elapsed(started)}`);
+  } catch (error) {
+    report(`${activeScript} failed after ${elapsed(activeSince)}`);
+    throw error;
+  } finally {
+    clearInterval(heartbeat);
   }
 }
 async function sourceState(root: string) {
@@ -214,19 +256,23 @@ export async function deploy(root: string, mode: DeploymentMode, options: { prof
   const lockPath = join(state, sha256(target.accountId + "/" + target.workerName) + ".lock");
   let lock;
   try { lock = await open(lockPath, "wx", 0o600); }
-  catch { throw new DeploymentError("Another deployment holds the target lock; inspect the retained lock and receipt before removing a stale lock", 2); }
+  catch {
+    throw new DeploymentError(`Another deployment holds the target lock.\nLock file: ${lockPath}\nInspect the recorded PID and receipt. Remove the lock only after confirming no deployment is active.`, 2);
+  }
   await lock.writeFile(JSON.stringify({ runId, pid: process.pid, receipt: join(run, "receipt.json") }));
   const local = localEnvironment();
   const remote: NodeJS.ProcessEnv = { ...local, CLOUDFLARE_ACCOUNT_ID: target.accountId, CLOUDFLARE_API_TOKEN: token, CI: "true" };
   const wrangler = join(root, "node_modules/wrangler/bin/wrangler.js");
   const artifact = join(run, "artifact");
   const config = join(artifact, "wrangler.json");
-  const wr = async (args: string[], network: boolean) => command(process.execPath, [wrangler, ...args], run, network ? remote : local, undefined, {
-    path: join(run, "wrangler-failure.json"),
-    operation: args[0] === "deploy" ? "upload" : args.slice(0, 3).join(" "),
-    migrations: mode === "app" ? (await readdir(join(artifact, "migrations"))).filter(name => /^\d{4}_[a-z0-9_]+\.sql$/.test(name)) : [],
+  const wr = async (args: string[], network: boolean) => command(process.execPath, [wrangler, ...args], run, network ? remote : local, {
+    failureLog: {
+      path: join(run, "wrangler-failure.json"),
+      operation: args[0] === "deploy" ? "upload" : args.slice(0, 3).join(" "),
+      migrations: mode === "app" ? (await readdir(join(artifact, "migrations"))).filter(name => /^\d{4}_[a-z0-9_]+\.sql$/.test(name)) : [],
+    },
   });
-  const npm = async (script: string, env: NodeJS.ProcessEnv = local) => command("npm", ["run", script], root, env, join(run, script.replaceAll(":", "-") + ".log"));
+  const npm = (script: string, env: NodeJS.ProcessEnv = local) => runDeploymentCheck(script, root, env, join(run, script.replaceAll(":", "-") + ".log"));
   const backup = join(run, "database.sql");
   let artifactFingerprint = "";
   let docsSeal: Record<string, string> = {};
@@ -250,7 +296,7 @@ export async function deploy(root: string, mode: DeploymentMode, options: { prof
           break;
         case "build":
           if (mode === "app") {
-            const built = await command(process.execPath, [join(root, "node_modules/tsx/dist/cli.mjs"), join(root, "cli/release.ts"), "build", "--profile", profilePath, "--review", fingerprint, "--output", artifact], root, local, join(run, "build.log"));
+            const built = await command(process.execPath, [join(root, "node_modules/tsx/dist/cli.mjs"), join(root, "cli/release.ts"), "build", "--profile", profilePath, "--review", fingerprint, "--output", artifact], root, local, { logPath: join(run, "build.log") });
             artifactFingerprint = z.object({ artifactFingerprint: z.string().regex(/^[a-f0-9]{64}$/) }).parse(JSON.parse(built)).artifactFingerprint;
           }
           else {
