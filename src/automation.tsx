@@ -14,10 +14,14 @@ import {
   AUTOMATION_DEFAULT_DURATION,
   AUTOMATION_LIMITS,
   AUTOMATION_PROFILE,
+  AUTOMATION_SCOPE_OPTIONS,
+  AUTOMATION_SCOPES,
+  automationNeedsReporter,
   automationPlanInput,
   type AutomationCredential,
   type AutomationPlan,
   type AutomationProfile,
+  type AutomationScope,
   type IssuedAutomationCredential,
 } from "../shared/automation";
 import { command } from "./lib/api";
@@ -48,21 +52,15 @@ const PROFILE_LABEL = {
   reporter: "Reporter",
   reader: "Reader",
   [AUTOMATION_PROFILE.GITHUB_SOURCE_SCHEDULE]: "GitHub Scheduler",
+  custom: "Custom",
 } as const;
 const NO_EXPIRY_VALUE = "none";
-const PROFILE_DESCRIPTION = {
-  [AUTOMATION_PROFILE.GITHUB_SOURCE_SCHEDULE]:
-    "Read GitHub source settings and pause or resume collection in this workspace.",
-  reporter:
-    "Publish progress and verbatim goals for one reporter. No workspace reads, expectation edits, provider operations, or access management.",
-  reader:
-    "Read workspace status, repository metadata, and activity. No updates, operations, access management, or secret values.",
-} as const;
-const PROFILE_SUMMARY = {
-  reporter: "Publish progress and goals for one reporter ID.",
-  reader: "Read workspace data.",
-  [AUTOMATION_PROFILE.GITHUB_SOURCE_SCHEDULE]: "Pause or resume GitHub collection in this workspace.",
-} as const;
+const SCOPE_LABEL: Record<AutomationScope, string> = {
+  [CAPABILITY.READ]: "Read workspace",
+  [CAPABILITY.ACTIVITY]: "Publish activity",
+  [CAPABILITY.GOALS]: "Sync goals",
+  [CAPABILITY.GITHUB_SOURCE_SCHEDULE]: "Pause or resume GitHub collection",
+};
 const timeout = () => AbortSignal.timeout(AUTOMATION_LIMITS.REQUEST_TIMEOUT_MS);
 
 export function AutomationSettings({ snapshot }: { snapshot: Snapshot }) {
@@ -182,6 +180,8 @@ export function AutomationSettings({ snapshot }: { snapshot: Snapshot }) {
                     <dl>
                       <dt>ID</dt>
                       <dd>{credential.id}</dd>
+                      <dt>Permissions</dt>
+                      <dd>{credential.scopes.map((scope) => SCOPE_LABEL[scope]).join(", ")}</dd>
                       <dt>Owner account</dt>
                       <dd>{credential.owner}</dd>
                       <dt>Created</dt>
@@ -303,6 +303,10 @@ function CreateAutomation({
   const [profile, setProfile] = useState<AutomationProfile>(
     AUTOMATION_PROFILE.REPORTER,
   );
+  const [scopes, setScopes] = useState<readonly AutomationScope[]>(
+    AUTOMATION_SCOPES[AUTOMATION_PROFILE.REPORTER],
+  );
+  const needsReporter = automationNeedsReporter(scopes);
   const [reporterId, setReporterId] = useState("");
   const [days, setDays] = useState<7 | 30 | 90 | null>(
     AUTOMATION_DEFAULT_DURATION,
@@ -317,15 +321,28 @@ function CreateAutomation({
   const [now, setNow] = useState(Date.now);
   const nameInput = useRef<HTMLInputElement>(null);
   const reporterInput = useRef<HTMLInputElement>(null);
-  const guard = useCloseGuard(
-    Boolean(name || reporterId || issued || busy),
-    onClose,
-  );
+  const firstScopeInput = useRef<HTMLInputElement>(null);
+  const dirty = Boolean(name || reporterId || issued || busy) ||
+    profile !== AUTOMATION_PROFILE.REPORTER || days !== AUTOMATION_DEFAULT_DURATION;
+  const guard = useCloseGuard(dirty, onClose);
   useEffect(() => {
     if (!plan || issued) return;
     const timer = setInterval(() => setNow(Date.now()), 1000);
     return () => clearInterval(timer);
   }, [plan, issued]);
+  function selectProfile(value: AutomationProfile) {
+    setProfile(value);
+    setScopes(value === AUTOMATION_PROFILE.CUSTOM ? [] : AUTOMATION_SCOPES[value]);
+    if (value !== AUTOMATION_PROFILE.READER && days === null)
+      setDays(AUTOMATION_DEFAULT_DURATION);
+  }
+  function toggleScope(scope: AutomationScope, checked: boolean) {
+    setProfile(AUTOMATION_PROFILE.CUSTOM);
+    if (days === null) setDays(AUTOMATION_DEFAULT_DURATION);
+    setScopes((previous) =>
+      checked ? [...previous, scope] : previous.filter((item) => item !== scope),
+    );
+  }
   async function review(event: FormEvent) {
     event.preventDefault();
     if (busy) return;
@@ -334,7 +351,8 @@ function CreateAutomation({
       credentialId,
       name,
       profile,
-      reporterId: profile === AUTOMATION_PROFILE.REPORTER ? reporterId : null,
+      ...(profile === AUTOMATION_PROFILE.CUSTOM ? { scopes } : {}),
+      reporterId: needsReporter ? reporterId : null,
       expiresInDays: days,
     });
     if (!parsed.success) {
@@ -343,6 +361,9 @@ function CreateAutomation({
           "Enter a name so you can identify and revoke this credential.",
         );
         nameInput.current?.focus();
+      } else if (scopes.length === 0) {
+        setError("Select at least one permission.");
+        firstScopeInput.current?.focus();
       } else {
         setError(
           "Enter a reporter ID using letters, numbers, underscores, or hyphens, up to 100 characters.",
@@ -443,6 +464,11 @@ function CreateAutomation({
                 storage. Do not paste into Activity, repository files, chat, or
                 command arguments.
               </p>
+              <p>
+                {issued.credential.expiresAt === null
+                  ? "No expiry"
+                  : "Expires " + time(issued.credential.expiresAt)}
+              </p>
               <label htmlFor="automation-value">
                 Automation credential value
               </label>
@@ -494,7 +520,7 @@ function CreateAutomation({
             <div className="automation-review">
               <dl>
                 <dt>Workspace</dt>
-                <dd>{plan.workspaceName}</dd>
+                <dd>{plan.workspaceName} ({plan.workspaceId})</dd>
                 <dt>Owner</dt>
                 <dd>{plan.actor}</dd>
                 <dt>Credential</dt>
@@ -511,15 +537,19 @@ function CreateAutomation({
                 <dd>
                   {plan.expiresInDays === null
                     ? "No expiry"
-                    : plan.expiresInDays + " days from creation"}
+                    : plan.expiresInDays + " days from issuance"}
                 </dd>
                 <dt>Review valid until</dt>
                 <dd>{time(plan.expiresAt)}</dd>
               </dl>
-              <p>{PROFILE_DESCRIPTION[plan.profile]}</p>
-              <p className="automation-scopes">
-                Exact permissions: {plan.scopes.join(", ")}
-              </p>
+              <div className="automation-reviewed-permissions">
+                <h3 id="automation-reviewed-permissions">Permissions</h3>
+                <ul aria-labelledby="automation-reviewed-permissions">
+                  {plan.scopes.map((scope) => (
+                    <li key={scope}>{SCOPE_LABEL[scope]}</li>
+                  ))}
+                </ul>
+              </div>
               {expired ? (
                 <p role="alert" className="field-error">
                   This review expired. Review the preserved draft again before
@@ -566,36 +596,36 @@ function CreateAutomation({
                 <label htmlFor="automation-profile">Permission profile</label>
                 <Select
                   value={profile}
-                  onValueChange={(value) => {
-                    setProfile(value as AutomationProfile);
-                    if (value !== AUTOMATION_PROFILE.READER && days === null)
-                      setDays(AUTOMATION_DEFAULT_DURATION);
-                  }}
+                  onValueChange={(value) => selectProfile(value as AutomationProfile)}
                   disabled={busy}
                 >
                   <SelectTrigger
                     id="automation-profile"
-                    aria-describedby="automation-profile-help"
                   >
                     <SelectValue />
                   </SelectTrigger>
                   <SelectContent>
-                    <SelectItem value={AUTOMATION_PROFILE.REPORTER}>
-                      Reporter
-                    </SelectItem>
-                    <SelectItem value={AUTOMATION_PROFILE.READER}>
-                      Reader
-                    </SelectItem>
-                    <SelectItem value={AUTOMATION_PROFILE.GITHUB_SOURCE_SCHEDULE}>
-                      {PROFILE_LABEL[AUTOMATION_PROFILE.GITHUB_SOURCE_SCHEDULE]}
-                    </SelectItem>
+                    {Object.values(AUTOMATION_PROFILE).map((value) => (
+                      <SelectItem key={value} value={value}>{PROFILE_LABEL[value]}</SelectItem>
+                    ))}
                   </SelectContent>
                 </Select>
-                <p id="automation-profile-help" className="field-help">
-                  {PROFILE_SUMMARY[profile]}
-                </p>
               </div>
-              {profile === AUTOMATION_PROFILE.REPORTER ? (
+              <fieldset className="automation-scope-options" disabled={busy}>
+                <legend>Permissions</legend>
+                {AUTOMATION_SCOPE_OPTIONS.map((scope, index) => (
+                  <label key={scope}>
+                    <input
+                      ref={index === 0 ? firstScopeInput : undefined}
+                      type="checkbox"
+                      checked={scopes.includes(scope)}
+                      onChange={(event) => toggleScope(scope, event.target.checked)}
+                    />
+                    {SCOPE_LABEL[scope]}
+                  </label>
+                ))}
+              </fieldset>
+              {needsReporter ? (
                 <div className="form-field">
                   <label htmlFor="automation-reporter">Reporter ID</label>
                   <Input
@@ -603,6 +633,7 @@ function CreateAutomation({
                     id="automation-reporter"
                     value={reporterId}
                     maxLength={100}
+                    required
                     onChange={(event) => setReporterId(event.target.value)}
                     disabled={busy}
                     placeholder="maintainer-agent"
@@ -647,16 +678,6 @@ function CreateAutomation({
                   </p>
                 ) : null}
               </div>
-              <Disclosure title="Exact permissions" icon={ShieldCheck}>
-                <p>{PROFILE_DESCRIPTION[profile]}</p>
-                {profile === AUTOMATION_PROFILE.REPORTER ? (
-                  <p>
-                    Use the Reporter ID as sourceId in goal reports. Give each
-                    reporter its own ID.
-                  </p>
-                ) : null}
-                <p>The workspace enforces expiry and revocation.</p>
-              </Disclosure>
               <div className="access-actions">
                 <Button
                   type="button"

@@ -14,9 +14,11 @@ import {
   automationIssueInput,
   automationPlanInput,
   automationRevokeInput,
+  resolveAutomationScopes,
   type AutomationCredential,
   type AutomationPlan,
   type AutomationPlanFields,
+  type AutomationScope,
   type IssuedAutomationCredential,
 } from "../shared/automation";
 import { HQ_CREDENTIAL_PREFIX } from "../shared/credentials";
@@ -35,15 +37,22 @@ type Context = {
 };
 type ReviewedInput = {
   fields: AutomationPlanFields;
+  scopes?: AutomationScope[];
   memberRevision: number;
   tokenId: string | null;
 };
 const PLAN_KIND = "automation.credential.issue";
-// Preserve the existing profile column for Reader and Reporter credentials
-const SCHEDULING_CREDENTIAL_SQL = `c.source_id IS NULL AND c.scopes_json = '${JSON.stringify(AUTOMATION_SCOPES[AUTOMATION_PROFILE.GITHUB_SOURCE_SCHEDULE])}'`;
-const AUTOMATION_CREDENTIAL_SQL = `(c.automation_profile IS NOT NULL OR (${SCHEDULING_CREDENTIAL_SQL}))`;
+// Legacy GitHub Scheduler grants stored their scopes with a null profile
+const LEGACY_SCHEDULING_CREDENTIAL_SQL = `c.source_id IS NULL AND c.scopes_json = '${JSON.stringify(AUTOMATION_SCOPES[AUTOMATION_PROFILE.GITHUB_SOURCE_SCHEDULE])}'`;
+const AUTOMATION_CREDENTIAL_SQL = `(c.automation_profile IS NOT NULL OR (${LEGACY_SCHEDULING_CREDENTIAL_SQL}))`;
 const CREDENTIAL_FIELDS =
-  `c.id, c.name, coalesce(c.automation_profile, '${AUTOMATION_PROFILE.GITHUB_SOURCE_SCHEDULE}') AS profile, c.reporter_id AS reporterId, c.owner_subject AS owner, c.created_at AS createdAt, c.expires_at AS expiresAt, c.revoked_at AS revokedAt`;
+  `c.id, c.name, coalesce(c.automation_profile, '${AUTOMATION_PROFILE.GITHUB_SOURCE_SCHEDULE}') AS profile, c.scopes_json AS scopesJson, c.reporter_id AS reporterId, c.owner_subject AS owner, c.created_at AS createdAt, c.expires_at AS expiresAt, c.revoked_at AS revokedAt`;
+
+type CredentialRow = Omit<AutomationCredential, "scopes"> & { scopesJson: string };
+
+function credentialFromRow({ scopesJson, ...row }: CredentialRow): AutomationCredential {
+  return { ...row, scopes: JSON.parse(scopesJson) as AutomationScope[] };
+}
 
 export class AutomationService {
   constructor(readonly context: Context) {}
@@ -68,14 +77,15 @@ export class AutomationService {
       this.timestamp(),
     );
   }
-  private requireHumanForScheduling(fields: AutomationPlanFields) {
+  private requireHumanForDelegation(fields: AutomationPlanFields) {
     if (
-      fields.profile === AUTOMATION_PROFILE.GITHUB_SOURCE_SCHEDULE &&
-      this.principal.tokenId
+      this.principal.tokenId &&
+      (fields.profile === AUTOMATION_PROFILE.CUSTOM ||
+        fields.profile === AUTOMATION_PROFILE.GITHUB_SOURCE_SCHEDULE)
     )
       throw new DomainError(
         "forbidden",
-        "Use a human Owner session to issue a GitHub Scheduler credential",
+        "Use a human Owner session to issue a Custom or GitHub Scheduler credential",
         403,
       );
   }
@@ -125,14 +135,14 @@ export class AutomationService {
           this.timestamp(),
           AUTOMATION_LIMITS.HISTORY,
         )
-        .all<AutomationCredential>()
-    ).results;
+        .all<CredentialRow>()
+    ).results.map(credentialFromRow);
   }
   async plan(input: unknown): Promise<AutomationPlan> {
     const fields = automationPlanInput.parse(input);
     const { workspaceId } = fields;
     const workspace = await this.admin(workspaceId);
-    this.requireHumanForScheduling(fields);
+    this.requireHumanForDelegation(fields);
     const pending = await this.db
       .prepare(
         "SELECT count(*) AS total FROM action_plans WHERE workspace_id=? AND actor_subject=? AND kind=? AND applied_at IS NULL AND expires_at>?",
@@ -152,8 +162,10 @@ export class AutomationService {
       .bind(workspaceId, this.principal.subject)
       .first<{ revision: number }>();
     if (!member) this.conflict();
+    const scopes = resolveAutomationScopes(fields);
     const reviewed: ReviewedInput = {
-      fields,
+      fields: fields.profile === AUTOMATION_PROFILE.CUSTOM ? { ...fields, scopes } : fields,
+      scopes,
       memberRevision: member.revision,
       tokenId: this.principal.tokenId ?? null,
     };
@@ -201,7 +213,7 @@ export class AutomationService {
       fingerprint,
       actor: this.principal.displayName,
       workspaceName: workspace.name,
-      scopes: AUTOMATION_SCOPES[fields.profile],
+      scopes,
       expiresAt,
     };
   }
@@ -231,7 +243,8 @@ export class AutomationService {
       this.conflict();
     const reviewed = JSON.parse(plan.input) as ReviewedInput;
     const fields = automationPlanInput.parse(reviewed.fields);
-    this.requireHumanForScheduling(fields);
+    this.requireHumanForDelegation(fields);
+    const scopes = reviewed.scopes ?? resolveAutomationScopes(fields);
     if (
       fields.workspaceId !== workspaceId ||
       reviewed.tokenId !== (this.principal.tokenId ?? null)
@@ -242,7 +255,7 @@ export class AutomationService {
       fields.expiresInDays === null
         ? null
         : new Date(
-            this.context.now() + fields.expiresInDays * AUTOMATION_LIMITS.DAY_MS,
+            Date.parse(createdAt) + fields.expiresInDays * AUTOMATION_LIMITS.DAY_MS,
           ).toISOString();
     const token =
       HQ_CREDENTIAL_PREFIX.AUTOMATION +
@@ -267,11 +280,11 @@ export class AutomationService {
           this.principal.subject,
           fields.name,
           await credentialHash(token),
-          JSON.stringify(AUTOMATION_SCOPES[fields.profile]),
+          JSON.stringify(scopes),
           createdAt,
           expiresAt,
           writeId,
-          fields.profile === AUTOMATION_PROFILE.GITHUB_SOURCE_SCHEDULE ? null : fields.profile,
+          fields.profile,
           fields.reporterId,
           ...guard.values,
           workspaceId,
@@ -299,7 +312,7 @@ export class AutomationService {
         "Automation credential created",
         fields.name +
           "; " +
-          fields.profile +
+          scopes.join(", ") +
           (expiresAt === null ? "; no expiry" : "; expires " + expiresAt),
         writeId,
       ),
@@ -310,6 +323,7 @@ export class AutomationService {
         id: fields.credentialId,
         name: fields.name,
         profile: fields.profile,
+        scopes,
         reporterId: fields.reporterId,
         owner: this.principal.subject,
         createdAt,
@@ -329,7 +343,7 @@ export class AutomationService {
           `SELECT ${CREDENTIAL_FIELDS} FROM credentials c WHERE c.workspace_id=? AND c.id=? AND ${AUTOMATION_CREDENTIAL_SQL} AND ${guard.sql}`,
         )
         .bind(workspaceId, credentialId, ...guard.values)
-        .first<AutomationCredential>();
+        .first<CredentialRow>();
     const before = await row();
     if (!before)
       throw new DomainError(
@@ -337,7 +351,7 @@ export class AutomationService {
         "Automation credential not found or access changed",
         404,
       );
-    if (before.revokedAt) return before;
+    if (before.revokedAt) return credentialFromRow(before);
     const writeId = crypto.randomUUID();
     await this.db.batch([
       this.db
@@ -361,6 +375,6 @@ export class AutomationService {
     ]);
     const after = await row();
     if (!after?.revokedAt) this.conflict();
-    return after;
+    return credentialFromRow(after);
   }
 }

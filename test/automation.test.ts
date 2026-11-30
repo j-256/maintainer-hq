@@ -120,6 +120,148 @@ async function addGitHubRepository() {
 }
 
 describe("Reviewed automation credentials", () => {
+  it("issues and revokes one custom read and GitHub scheduling grant", async () => {
+    const repositoryId = await addGitHubRepository();
+    const target = { ...workspace, sourceId: "custom-target" };
+    await service.githubSourceEnroll({
+      ...target,
+      source: {
+        name: "Custom scheduling fixture",
+        repositoryIds: [repositoryId],
+        freshnessMinutes: 30,
+        enabled: true,
+        credentialRef: null,
+        refreshIntervalMinutes: 5,
+      },
+    });
+    const scopes = [CAPABILITY.READ, CAPABILITY.GITHUB_SOURCE_SCHEDULE];
+    const plan = await service.automationCredentialPlan({
+      ...fields("custom-scheduler"),
+      profile: "custom",
+      reporterId: null,
+      scopes: [...scopes].reverse(),
+    });
+    expect(plan).toMatchObject({ workspaceName: "Alpha", scopes, reporterId: null });
+    now += 60_000;
+    const { credential, token } = await service.automationCredentialIssue({
+      ...workspace, planId: plan.planId, fingerprint: plan.fingerprint,
+    });
+    expect(credential).toMatchObject({
+      profile: "custom",
+      scopes,
+      expiresAt: new Date(now + 7 * AUTOMATION_LIMITS.DAY_MS).toISOString(),
+    });
+    expect(await service.automationCredentials(workspace)).toContainEqual(credential);
+    const actor = as(await principal(token));
+    await expect(actor.snapshot(workspace)).resolves.toBeDefined();
+    await expect(actor.githubSourcesList(workspace)).resolves.toEqual([
+      { id: target.sourceId, name: "Custom scheduling fixture", revision: 1, enabled: true },
+    ]);
+    await expect(actor.githubSourceSetEnabled({ ...target, revision: 1, enabled: false }))
+      .resolves.toMatchObject({ revision: 2, enabled: false });
+    await expect(actor.githubSourceSetEnabled({ ...target, revision: 1, enabled: true }))
+      .rejects.toMatchObject({ code: "revision_conflict" });
+    await expect(actor.githubSourceSetEnabled({ ...target, revision: 2, enabled: true }))
+      .resolves.toMatchObject({ revision: 3, enabled: true });
+    await expect(actor.snapshot({ workspaceId: "beta" })).rejects.toMatchObject({ code: "not_found" });
+    await expect(actor.githubSourceSetEnabled({ ...target, workspaceId: "beta", revision: 1, enabled: false }))
+      .rejects.toMatchObject({ code: "not_found" });
+    await expect(actor.automationCredentialPlan(fields())).rejects.toMatchObject({ code: "forbidden" });
+    await expect(actor.automationCredentials(workspace)).rejects.toMatchObject({ code: "forbidden" });
+    await expect(actor.addActivity(note)).rejects.toMatchObject({ code: "forbidden" });
+    await expect(actor.syncGoal(report())).rejects.toMatchObject({ code: "forbidden" });
+
+    await bindings.HQ_DB.prepare(
+      "UPDATE members SET role='operator' WHERE workspace_id='alpha' AND subject='owner'",
+    ).run();
+    await expect(actor.githubSourcesList(workspace)).resolves.toHaveLength(1);
+    await expect(actor.githubSourceSetEnabled({ ...target, revision: 3, enabled: false }))
+      .rejects.toMatchObject({ code: "forbidden" });
+    await bindings.HQ_DB.prepare(
+      "UPDATE members SET role='owner' WHERE workspace_id='alpha' AND subject='owner'",
+    ).run();
+
+    now += 7 * AUTOMATION_LIMITS.DAY_MS;
+    await expect(actor.githubSourceSetEnabled({ ...target, revision: 3, enabled: false }))
+      .rejects.toMatchObject({ code: "unauthorized" });
+    now -= 7 * AUTOMATION_LIMITS.DAY_MS;
+    const authorize = actor.authorize.bind(actor);
+    const authorizeSpy = vi.spyOn(actor, "authorize");
+    authorizeSpy.mockImplementationOnce(async (...args) => {
+      const result = await authorize(...args);
+      now += 7 * AUTOMATION_LIMITS.DAY_MS;
+      return result;
+    });
+    await expect(actor.githubSourceSetEnabled({ ...target, revision: 3, enabled: false }))
+      .rejects.toMatchObject({ code: "revision_conflict" });
+    now -= 7 * AUTOMATION_LIMITS.DAY_MS;
+    authorizeSpy.mockImplementationOnce(async (...args) => {
+      const result = await authorize(...args);
+      await service.automationCredentialRevoke({ ...workspace, credentialId: credential.id });
+      return result;
+    });
+    await expect(actor.githubSourceSetEnabled({ ...target, revision: 3, enabled: false }))
+      .rejects.toMatchObject({ code: "revision_conflict" });
+    await expect(service.githubSourceGet(target)).resolves.toMatchObject({ revision: 3, enabled: true });
+  });
+
+  it("delegates either reporting scope with a stable reporter identity", async () => {
+    const goalGrant = await issue({
+      ...fields("goal-only"),
+      profile: "custom",
+      scopes: [CAPABILITY.GOALS],
+    });
+    const activityGrant = await issue({
+      ...fields("activity-only"),
+      profile: "custom",
+      scopes: [CAPABILITY.ACTIVITY],
+    });
+    const goals = as(await principal(goalGrant.token));
+    const activity = as(await principal(activityGrant.token));
+    const otherReporterGrant = await issue({
+      ...fields("other-reporter"),
+      profile: "custom",
+      scopes: [CAPABILITY.ACTIVITY],
+      reporterId: "agent-two",
+    });
+    const otherReporter = as(await principal(otherReporterGrant.token));
+    await expect(goals.syncGoal({ ...report(), sourceId: "agent-two" }))
+      .rejects.toMatchObject({ code: "forbidden" });
+    await expect(goals.syncGoal(report())).resolves.toMatchObject({ objective: report().objective });
+    await expect(goals.addActivity(note)).rejects.toMatchObject({ code: "forbidden" });
+    await expect(activity.syncGoal(report())).rejects.toMatchObject({ code: "forbidden" });
+    await expect(otherReporter.addActivity({ ...note, goalId: report().goalId }))
+      .rejects.toMatchObject({ code: "not_found" });
+    await expect(activity.addActivity({ ...note, goalId: report().goalId }))
+      .resolves.toMatchObject({ actor: "Test reporter (automation)", goalId: report().goalId });
+  });
+
+  it("rejects unlisted scopes and invalid custom or preset combinations", async () => {
+    const custom = { ...fields(), profile: "custom", reporterId: null };
+    for (const inputs of [
+      { scopes: undefined },
+      { scopes: [] },
+      { scopes: [CAPABILITY.READ, CAPABILITY.READ] },
+      { scopes: [CAPABILITY.ADMIN] },
+      { scopes: [CAPABILITY.EDIT] },
+      { scopes: [CAPABILITY.OPERATE] },
+      { scopes: [CAPABILITY.SECRETS] },
+      { scopes: [CAPABILITY.PUBLISH] },
+      { scopes: [CAPABILITY.ACTIVITY] },
+      { scopes: [CAPABILITY.GOALS] },
+      { scopes: [CAPABILITY.READ], reporterId: "unused" },
+      { scopes: [CAPABILITY.READ, CAPABILITY.GITHUB_SOURCE_SCHEDULE], expiresInDays: null },
+      { scopes: [CAPABILITY.GOALS], reporterId: "agent-one", expiresInDays: null },
+      { profile: "reader", scopes: [CAPABILITY.GITHUB_SOURCE_SCHEDULE] },
+    ]) {
+      await expect(service.automationCredentialPlan({ ...custom, ...inputs }))
+        .rejects.toMatchObject({ name: "ZodError" });
+    }
+    await expect(as({ subject: "operator", displayName: "Operator" })
+      .automationCredentialPlan({ ...custom, scopes: [CAPABILITY.READ] }))
+      .rejects.toMatchObject({ code: "forbidden" });
+  });
+
   it("delegates scheduling across one workspace without granting workspace admin", async () => {
     const repositoryId = await addGitHubRepository();
     const settings = {
@@ -246,6 +388,12 @@ describe("Reviewed automation credentials", () => {
       )
       .run();
     const administrator = as(await principal(token));
+    await expect(administrator.automationCredentialPlan({
+      ...fields("custom-from-token"),
+      profile: "custom",
+      scopes: [CAPABILITY.READ],
+      reporterId: null,
+    })).rejects.toMatchObject({ code: "forbidden" });
     const humanPlan = await service.automationCredentialPlan(fields());
     await expect(
       administrator.automationCredentialIssue({
