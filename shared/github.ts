@@ -68,6 +68,9 @@ export const githubEnrollInput = sourceInput
 export const githubUpdateInput = githubEnrollInput
   .extend({ revision: z.number().int().positive() })
   .strict();
+export const githubSourceEnabledInput = sourceInput
+  .extend({ revision: z.number().int().positive(), enabled: z.boolean() })
+  .strict();
 export const githubRefreshInput = sourceInput
   .extend({
     revision: z.number().int().positive(),

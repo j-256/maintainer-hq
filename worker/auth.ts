@@ -221,7 +221,7 @@ export function createProductionPrincipalResolver(
         subject: row.owner_subject,
         expiresAt:
           row.expires_at === null ? undefined : Date.parse(row.expires_at),
-        displayName: row.automation_profile
+        displayName: row.automation_profile || scopes.includes(CAPABILITY.GITHUB_SOURCE_SCHEDULE)
           ? row.name + " (automation)"
           : row.display_name,
         tokenId: row.id,

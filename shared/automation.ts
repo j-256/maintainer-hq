@@ -9,6 +9,7 @@ import {
 export const AUTOMATION_PROFILE = Object.freeze({
   REPORTER: "reporter",
   READER: "reader",
+  GITHUB_SOURCE_SCHEDULE: "github-scheduling",
 } as const);
 export const AUTOMATION_LIMITS = Object.freeze({
   ACTIVE_CREDENTIALS: 50,
@@ -27,12 +28,13 @@ export const AUTOMATION_SCOPES: Record<
 > = {
   reporter: [CAPABILITY.ACTIVITY, CAPABILITY.GOALS],
   reader: [CAPABILITY.READ],
+  [AUTOMATION_PROFILE.GITHUB_SOURCE_SCHEDULE]: [CAPABILITY.GITHUB_SOURCE_SCHEDULE],
 };
 export const automationPlanInput = workspaceInput
   .extend({
     credentialId: idSchema,
     name: z.string().trim().min(1).max(80),
-    profile: z.enum([AUTOMATION_PROFILE.REPORTER, AUTOMATION_PROFILE.READER]),
+    profile: z.enum(AUTOMATION_PROFILE),
     reporterId: idSchema.nullable(),
     expiresInDays: z
       .union([z.literal(7), z.literal(30), z.literal(90)])
@@ -46,7 +48,7 @@ export const automationPlanInput = workspaceInput
         : value.reporterId === null,
     {
       message:
-        "A Reporter needs a stable reporter ID; a Reader must not have one",
+        "Supply a stable reporter ID only for a Reporter credential",
       path: ["reporterId"],
     },
   )

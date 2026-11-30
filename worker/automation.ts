@@ -9,6 +9,7 @@ import {
 } from "../shared/domain";
 import {
   AUTOMATION_LIMITS,
+  AUTOMATION_PROFILE,
   AUTOMATION_SCOPES,
   automationIssueInput,
   automationPlanInput,
@@ -38,8 +39,11 @@ type ReviewedInput = {
   tokenId: string | null;
 };
 const PLAN_KIND = "automation.credential.issue";
+// Preserve the existing profile column for Reader and Reporter credentials
+const SCHEDULING_CREDENTIAL_SQL = `c.source_id IS NULL AND c.scopes_json = '${JSON.stringify(AUTOMATION_SCOPES[AUTOMATION_PROFILE.GITHUB_SOURCE_SCHEDULE])}'`;
+const AUTOMATION_CREDENTIAL_SQL = `(c.automation_profile IS NOT NULL OR (${SCHEDULING_CREDENTIAL_SQL}))`;
 const CREDENTIAL_FIELDS =
-  "c.id, c.name, c.automation_profile AS profile, c.reporter_id AS reporterId, c.owner_subject AS owner, c.created_at AS createdAt, c.expires_at AS expiresAt, c.revoked_at AS revokedAt";
+  `c.id, c.name, coalesce(c.automation_profile, '${AUTOMATION_PROFILE.GITHUB_SOURCE_SCHEDULE}') AS profile, c.reporter_id AS reporterId, c.owner_subject AS owner, c.created_at AS createdAt, c.expires_at AS expiresAt, c.revoked_at AS revokedAt`;
 
 export class AutomationService {
   constructor(readonly context: Context) {}
@@ -63,6 +67,17 @@ export class AutomationService {
       this.principal.tokenId ?? null,
       this.timestamp(),
     );
+  }
+  private requireHumanForScheduling(fields: AutomationPlanFields) {
+    if (
+      fields.profile === AUTOMATION_PROFILE.GITHUB_SOURCE_SCHEDULE &&
+      this.principal.tokenId
+    )
+      throw new DomainError(
+        "forbidden",
+        "Use a human Owner session to issue a GitHub Scheduler credential",
+        403,
+      );
   }
   private conflict(): never {
     throw new DomainError(
@@ -102,7 +117,7 @@ export class AutomationService {
     return (
       await this.db
         .prepare(
-          `SELECT ${CREDENTIAL_FIELDS} FROM credentials c WHERE c.workspace_id=? AND c.automation_profile IS NOT NULL AND ${guard.sql} ORDER BY (c.revoked_at IS NULL AND ${credentialIsCurrentSql("?")}) DESC, c.created_at DESC, c.id DESC LIMIT ?`,
+          `SELECT ${CREDENTIAL_FIELDS} FROM credentials c WHERE c.workspace_id=? AND ${AUTOMATION_CREDENTIAL_SQL} AND ${guard.sql} ORDER BY (c.revoked_at IS NULL AND ${credentialIsCurrentSql("?")}) DESC, c.created_at DESC, c.id DESC LIMIT ?`,
         )
         .bind(
           workspaceId,
@@ -117,6 +132,7 @@ export class AutomationService {
     const fields = automationPlanInput.parse(input);
     const { workspaceId } = fields;
     const workspace = await this.admin(workspaceId);
+    this.requireHumanForScheduling(fields);
     const pending = await this.db
       .prepare(
         "SELECT count(*) AS total FROM action_plans WHERE workspace_id=? AND actor_subject=? AND kind=? AND applied_at IS NULL AND expires_at>?",
@@ -195,7 +211,7 @@ export class AutomationService {
     await this.admin(workspaceId);
     const active = await this.db
       .prepare(
-        `SELECT count(*) AS total FROM credentials c WHERE c.workspace_id=? AND c.automation_profile IS NOT NULL AND c.revoked_at IS NULL AND ${credentialIsCurrentSql("?")}`,
+        `SELECT count(*) AS total FROM credentials c WHERE c.workspace_id=? AND ${AUTOMATION_CREDENTIAL_SQL} AND c.revoked_at IS NULL AND ${credentialIsCurrentSql("?")}`,
       )
       .bind(workspaceId, this.timestamp())
       .first<number>("total");
@@ -215,6 +231,7 @@ export class AutomationService {
       this.conflict();
     const reviewed = JSON.parse(plan.input) as ReviewedInput;
     const fields = automationPlanInput.parse(reviewed.fields);
+    this.requireHumanForScheduling(fields);
     if (
       fields.workspaceId !== workspaceId ||
       reviewed.tokenId !== (this.principal.tokenId ?? null)
@@ -241,7 +258,7 @@ export class AutomationService {
          SELECT ?,?,?,?,?,?,?,?,?,?,? WHERE ${guard.sql}
          AND EXISTS (SELECT 1 FROM members WHERE workspace_id=? AND subject=? AND revision=?)
          AND EXISTS (SELECT 1 FROM action_plans WHERE id=? AND workspace_id=? AND actor_subject=? AND kind=? AND fingerprint=? AND input_json=? AND applied_at IS NULL AND expires_at>? AND julianday(expires_at)>julianday('now'))
-         AND (SELECT count(*) FROM credentials c WHERE c.workspace_id=? AND c.automation_profile IS NOT NULL AND c.revoked_at IS NULL AND ${credentialIsCurrentSql("?")}) < ?
+         AND (SELECT count(*) FROM credentials c WHERE c.workspace_id=? AND ${AUTOMATION_CREDENTIAL_SQL} AND c.revoked_at IS NULL AND ${credentialIsCurrentSql("?")}) < ?
          ON CONFLICT (id) DO NOTHING`,
         )
         .bind(
@@ -254,7 +271,7 @@ export class AutomationService {
           createdAt,
           expiresAt,
           writeId,
-          fields.profile,
+          fields.profile === AUTOMATION_PROFILE.GITHUB_SOURCE_SCHEDULE ? null : fields.profile,
           fields.reporterId,
           ...guard.values,
           workspaceId,
@@ -309,7 +326,7 @@ export class AutomationService {
     const row = () =>
       this.db
         .prepare(
-          `SELECT ${CREDENTIAL_FIELDS} FROM credentials c WHERE c.workspace_id=? AND c.id=? AND c.automation_profile IS NOT NULL AND ${guard.sql}`,
+          `SELECT ${CREDENTIAL_FIELDS} FROM credentials c WHERE c.workspace_id=? AND c.id=? AND ${AUTOMATION_CREDENTIAL_SQL} AND ${guard.sql}`,
         )
         .bind(workspaceId, credentialId, ...guard.values)
         .first<AutomationCredential>();
@@ -325,7 +342,7 @@ export class AutomationService {
     await this.db.batch([
       this.db
         .prepare(
-          `UPDATE credentials SET revoked_at=?, write_id=? WHERE workspace_id=? AND id=? AND automation_profile IS NOT NULL AND revoked_at IS NULL AND ${guard.sql}`,
+          `UPDATE credentials AS c SET revoked_at=?, write_id=? WHERE workspace_id=? AND id=? AND ${AUTOMATION_CREDENTIAL_SQL} AND revoked_at IS NULL AND ${guard.sql}`,
         )
         .bind(
           this.timestamp(),

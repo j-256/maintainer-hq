@@ -47,6 +47,15 @@ The CLI and stdio MCP send the Cloudflare service token in `CF-Access-Client-Id`
 
 The client rejects mixed modes, incomplete pairs, unsafe header values, insecure remote URLs, and credential-bearing redirects. Loopback `--dev` suppresses credential variables. Sign-in pages produce guidance for the selected mode without printing proxy response bodies.
 
+## Unattended GitHub source scheduling
+
+A GitHub Scheduler credential can list, inspect, pause, and resume GitHub evidence sources in one workspace, including sources added after issuance. It acts on behalf of the issuing Owner and requires that person to remain an Owner. The credential expires after the approved term and can be revoked in Automation settings. Repository enrollment, provider credentials, membership, and credential issuance still require their own authorization.
+
+1. With a human Owner session, choose **GitHub Scheduler** in Automation settings, or call `automation_credential_plan` with profile `github-scheduling`, `reporterId: null`, and an expiry of 7, 30, or 90 days. Review the workspace and confirm issuance in the form or with `automation_credential_issue`. Save the one-time HQ token in protected storage.
+2. In the unattended client, load the issued value as `HQ_TOKEN` and use the Cloudflare service token pair if the workspace is protected by Cloudflare. Call `github_sources_list` to find a source and its revision, or call `github_source_get` with its ID.
+3. Call `github_source_set_enabled` with the workspace ID, source ID, revision, and desired `enabled` value. If the revision changed, read the settings before retrying. Disabling stops scheduling, cancels in-flight refreshes, and expires the source's evidence. Enabling makes the source eligible for scheduled collection with its saved configuration.
+4. To withdraw access, revoke the credential through `automation_credential_revoke` or in Automation settings. Existing personal access tokens keep their existing permissions.
+
 ## CLI and MCP parity
 
 The shared operations are `automation_credentials_list`, `automation_credential_plan`, `automation_credential_issue`, and `automation_credential_revoke`. Use `npm run cli -- schema <command>` for exact bounded inputs. Preparing a plan takes workspace ID, caller-chosen credential ID, name, profile, reporter ID or null, and expiry duration. Set `expiresInDays` to `null` for a Reader with no expiry; its issued and listed metadata reports `expiresAt: null`. This does not remove the review's expiry or extend the independent Access service credential. Applying takes the returned plan ID and fingerprint in the same workspace and authenticated session. Revocation takes the exact workspace and credential ID.

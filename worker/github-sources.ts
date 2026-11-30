@@ -1,10 +1,12 @@
-import { CAPABILITY } from "../shared/domain";
+import { CAPABILITY, workspaceInput } from "../shared/domain";
 import {
   GITHUB_REFRESH_LIMITS,
   githubConfigurationSchema,
   githubCredentialListInput,
   githubEnrollInput,
   githubUpdateInput,
+  githubSourceEnabledInput,
+  githubSourceFields,
   githubRefreshActive,
   type GitHubSource,
   type GitHubSourceFields,
@@ -121,6 +123,9 @@ export async function describeGitHubSources(
   });
 }
 
+const SOURCE_WRITE_SQL =
+  "EXISTS (SELECT 1 FROM connections WHERE workspace_id = ? AND id = ? AND write_id = ?)";
+
 export class GitHubSources {
   constructor(readonly context: GitHubContext) {}
   get db() {
@@ -150,7 +155,7 @@ export class GitHubSources {
   }
   async get(input: unknown): Promise<GitHubSource> {
     const { workspaceId, sourceId } = sourceInput.parse(input);
-    await this.context.authorize(workspaceId);
+    await this.authorizeSourceRead(workspaceId);
     return (
       await describeGitHubSources(
         this.context.env,
@@ -160,6 +165,15 @@ export class GitHubSources {
         this.context.now(),
       )
     )[0];
+  }
+  async list(input: unknown) {
+    const { workspaceId } = workspaceInput.strict().parse(input);
+    await this.authorizeSourceRead(workspaceId);
+    const { results } = await this.db.prepare(
+      "SELECT id,name,enabled,revision FROM connections WHERE workspace_id=? AND provider='github' ORDER BY name COLLATE NOCASE,id LIMIT ?",
+    ).bind(workspaceId, SOURCE_LIMITS.SOURCES)
+      .all<{ id: string; name: string; enabled: number; revision: number }>();
+    return results.map((source) => ({ ...source, enabled: Boolean(source.enabled) }));
   }
   async credentialReferences(input: unknown) {
     const { workspaceId } = githubCredentialListInput.parse(input);
@@ -223,14 +237,28 @@ export class GitHubSources {
         400,
       );
   }
-  private actorGuard(workspaceId: string) {
+  private async authorizeSourceRead(workspaceId: string) {
+    if (this.context.principal.scopes?.includes(CAPABILITY.GITHUB_SOURCE_SCHEDULE))
+      await this.authorizeScheduling(workspaceId);
+    else
+      await this.context.authorize(workspaceId);
+  }
+  private async authorizeScheduling(workspaceId: string) {
+    await this.context.authorize(workspaceId, CAPABILITY.GITHUB_SOURCE_SCHEDULE);
+    if (this.context.principal.sourceId)
+      throw new DomainError("forbidden", "GitHub scheduling requires a workspace credential", 403);
+  }
+  private actorGuard(
+    workspaceId: string,
+    capability: typeof CAPABILITY.ADMIN | typeof CAPABILITY.GITHUB_SOURCE_SCHEDULE = CAPABILITY.ADMIN,
+  ) {
     const { principal } = this.context;
     return githubActorGuard(
       workspaceId,
       principal.subject,
       principal.tokenId ?? null,
       this.timestamp(),
-      true,
+      capability,
     );
   }
   private audit(
@@ -367,6 +395,85 @@ export class GitHubSources {
     }
     return this.get({ workspaceId, sourceId });
   }
+  private cancelRefreshes(workspaceId: string, sourceId: string, writeId: string, now: string) {
+    return [
+      this.db
+        .prepare(
+          "UPDATE github_refresh_items SET status = 'cancelled', summary = 'Source settings changed; start a refresh with the saved scope', updated_at = ?, lease_id = NULL, lease_until = NULL WHERE workspace_id = ? AND refresh_id IN (SELECT id FROM github_refreshes WHERE workspace_id = ? AND source_id = ? AND status IN ('queued', 'running')) AND status IN ('queued', 'running') AND " +
+            SOURCE_WRITE_SQL,
+        )
+        .bind(now, workspaceId, workspaceId, sourceId, workspaceId, sourceId, writeId),
+      this.db
+        .prepare(
+          "UPDATE github_refreshes SET status = 'cancelled', summary = 'Source settings changed; start a refresh with the saved scope', completed_at = ?, write_id = ? WHERE workspace_id = ? AND source_id = ? AND status IN ('queued', 'running') AND " +
+            SOURCE_WRITE_SQL,
+        )
+        .bind(now, writeId, workspaceId, sourceId, workspaceId, sourceId, writeId),
+    ];
+  }
+
+  async setEnabled(input: unknown) {
+    const { workspaceId, sourceId, revision, enabled } = githubSourceEnabledInput.parse(input);
+    await this.authorizeScheduling(workspaceId);
+    const previous = await this.row(workspaceId, sourceId);
+    if (previous.revision !== revision)
+      throw new DomainError("revision_conflict", "This GitHub source changed. Read its settings before retrying.", 409);
+    if (Boolean(previous.enabled) === enabled)
+      return this.get({ workspaceId, sourceId });
+
+    if (enabled) {
+      const source = await this.get({ workspaceId, sourceId });
+      const settings = githubSourceFields.safeParse({
+        name: source.name,
+        enabled,
+        repositoryIds: source.repositoryIds,
+        freshnessMinutes: source.freshnessMinutes,
+        credentialRef: source.github.credentialRef,
+        refreshIntervalMinutes: source.github.refreshIntervalMinutes,
+      });
+      if (!source.github.configurationValid || !settings.success)
+        throw new DomainError(
+          "validation",
+          "This GitHub source needs valid settings and at least one enrolled repository before it can be enabled",
+          400,
+        );
+      await this.validate(workspaceId, settings.data, previous.credential_ref);
+    }
+
+    const writeId = crypto.randomUUID();
+    const now = this.timestamp();
+    const guard = this.actorGuard(workspaceId, CAPABILITY.GITHUB_SOURCE_SCHEDULE);
+    const statements = [
+      this.db
+        .prepare(
+          "UPDATE connections SET enabled=?, revision=revision+1, write_id=?, next_refresh_at=? WHERE workspace_id=? AND id=? AND provider='github' AND revision=? AND " + guard.sql,
+        )
+        .bind(Number(enabled), writeId, now, workspaceId, sourceId, revision, ...guard.values),
+    ];
+    if (!enabled) {
+      statements.push(
+        this.db
+          .prepare("UPDATE observations SET expires_at=min(expires_at, ?) WHERE workspace_id=? AND source_id=? AND " + SOURCE_WRITE_SQL)
+          .bind(now, workspaceId, sourceId, workspaceId, sourceId, writeId),
+      );
+    }
+    statements.push(
+      ...this.cancelRefreshes(workspaceId, sourceId, writeId, now),
+      this.audit(
+        workspaceId,
+        sourceId,
+        writeId,
+        "github.source.updated",
+        enabled ? "GitHub source enabled" : "GitHub source disabled",
+        sourceId + ": " + previous.name,
+      ),
+    );
+    const results = await this.db.batch(statements);
+    if (!results[0].meta.changes)
+      throw new DomainError("revision_conflict", "The GitHub source or your access changed. Check its settings before retrying.", 409);
+    return this.get({ workspaceId, sourceId });
+  }
+
   async update(input: unknown) {
     const { workspaceId, sourceId, revision, source } =
       githubUpdateInput.parse(input);
@@ -376,8 +483,7 @@ export class GitHubSources {
     const writeId = crypto.randomUUID();
     const now = this.timestamp();
     const guard = this.actorGuard(workspaceId);
-    const changed =
-      "EXISTS (SELECT 1 FROM connections WHERE workspace_id = ? AND id = ? AND write_id = ?)";
+    const changed = SOURCE_WRITE_SQL;
     const identity = [workspaceId, sourceId, writeId];
     const results = await this.db.batch([
       this.db
@@ -423,18 +529,7 @@ export class GitHubSources {
           sourceId,
           ...identity,
         ),
-      this.db
-        .prepare(
-          "UPDATE github_refresh_items SET status = 'cancelled', summary = 'Source settings changed; start a refresh with the saved scope', updated_at = ?, lease_id = NULL, lease_until = NULL WHERE workspace_id = ? AND refresh_id IN (SELECT id FROM github_refreshes WHERE workspace_id = ? AND source_id = ? AND status IN ('queued', 'running')) AND status IN ('queued', 'running') AND " +
-            changed,
-        )
-        .bind(now, workspaceId, workspaceId, sourceId, ...identity),
-      this.db
-        .prepare(
-          "UPDATE github_refreshes SET status = 'cancelled', summary = 'Source settings changed; start a refresh with the saved scope', completed_at = ?, write_id = ? WHERE workspace_id = ? AND source_id = ? AND status IN ('queued', 'running') AND " +
-            changed,
-        )
-        .bind(now, writeId, workspaceId, sourceId, ...identity),
+      ...this.cancelRefreshes(workspaceId, sourceId, writeId, now),
       this.audit(
         workspaceId,
         sourceId,
