@@ -71,15 +71,17 @@ HQ-issued bearer credentials use stable prefixes to identify their credential cl
 | --- | --- |
 | `hqa_` | Automation |
 | `hqp_` | Local publisher |
-| `hqu_` | Personal credential |
+| `hqu_` | HQ personal access token |
 
 Automation authority comes from the stored workspace and owner binding, live membership, expiry and revocation state, fixed profile, and scopes. Publisher authority comes from the stored workspace, owner, and source binding, live membership, expiry and revocation state, and enrolled repository scope.
 
-Personal credentials carry explicit workspace grants and are constrained by their owner's current role in each granted workspace. See [personal credentials](automation.md#personal-credentials) for reviewed issuance, scope changes, and revocation.
+HQ personal access tokens carry explicit workspace grants and are constrained by their owner's current role in each granted workspace. See [personal credentials](automation.md#personal-credentials) for reviewed issuance, scope changes, and revocation.
 
 A prefix is a recognition marker only. It grants no authority and must never replace digest lookup or live authorization. Prefix meanings are compatibility-sensitive; do not repurpose an existing prefix for another credential class.
 
-For a deliberate human CLI or stdio MCP session, load the short-lived Access application session into `HQ_ACCESS_TOKEN` through protected environment configuration. This is a credential; never put it in command arguments, URLs, tracked files, screenshots, or logs. The shared client sends it as the `CF_Authorization` cookie with the exact application origin, not as a forged identity header. Clear `HQ_TOKEN` in this mode. Human sessions expire and are not an unattended automation strategy. The Access edge must verify the cookie and forward the signed assertion; an approved deployed rehearsal must verify that complete path. See the [Access application token contract](https://developers.cloudflare.com/cloudflare-one/access-controls/applications/http-apps/authorization-cookie/application-token/).
+### Human sign-in
+
+For human sign-in with the CLI or stdio MCP, load your short-lived Cloudflare sign-in session into `HQ_ACCESS_TOKEN` through protected environment configuration. Clear `HQ_TOKEN`, `HQ_ACCESS_CLIENT_ID`, and `HQ_ACCESS_CLIENT_SECRET` for this mode. The client sends the session as the `CF_Authorization` cookie to the configured HQ origin. Cloudflare verifies it and forwards your signed identity for HQ to check against your workspace role. Keep the session token out of command arguments, URLs, tracked files, screenshots, and logs. Use the [unattended automation credentials](automation.md#hosted-transport) for clients that run without human sign-in. An approved deployed rehearsal must verify the full human sign-in path. See the [Access application token contract](https://developers.cloudflare.com/cloudflare-one/access-controls/applications/http-apps/authorization-cookie/application-token/).
 
 The client rejects ambiguous credential modes, insecure remote destinations, invalid origins, and redirects. Development mode suppresses all supplied credentials and works only on loopback. An explicit invalid HQ bearer never falls back to an accompanying human session. Browser interruption and login-gate errors preserve open drafts and explain how to sign in in another tab before retrying.
 

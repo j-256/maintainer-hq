@@ -210,13 +210,13 @@ export function AutomationSettings({ snapshot }: { snapshot: Snapshot }) {
           ) : null}
           <Disclosure
             className="automation-boundary"
-            title="Protected dashboard access"
+            title="Connecting unattended clients"
             icon={ShieldCheck}
           >
             <p>
-              A machine may also need an Access service credential to pass the
-              hosted sign-in gate. Workspace credentials control what it can do
-              after signing in.
+              The HQ token controls what your client can do. For a
+              Cloudflare-protected workspace, the Cloudflare service token lets
+              your client reach HQ without a human sign-in.
             </p>
           </Disclosure>
         </>
@@ -468,10 +468,10 @@ function CreateAutomation({
                   {copied ? "Copied" : "Copy credential"}
                 </Button>
               </div>
-              <Disclosure title="Protected dashboard access" icon={ShieldCheck}>
+              <Disclosure title="Connecting unattended clients" icon={ShieldCheck}>
                 <p>
-                  A hosted workspace may also require paired Access service
-                  credentials. Configure those separately.
+                  For a Cloudflare-protected workspace, configure a Cloudflare
+                  service token alongside this HQ credential.
                 </p>
               </Disclosure>
               <Button

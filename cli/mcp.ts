@@ -10,7 +10,7 @@ import {
   commandAnnotations,
   type CommandName,
 } from "../shared/commands";
-import { callCommand, clientConfiguration, ClientError } from "./client";
+import { AUTHENTICATION_HELP, callCommand, clientConfiguration, ClientError } from "./client";
 import {
   providerCredentialEnvironmentInput,
   supplyProviderCredentialInput,
@@ -43,7 +43,7 @@ const program = new Command()
   )
   .addHelpText(
     "after",
-    "\nEnvironment: HQ_URL is the workspace origin. Use HQ_TOKEN for an enrolled automation credential or HQ_ACCESS_TOKEN for a signed-in human Access session, never both. For Access-protected automation, also set the paired HQ_ACCESS_CLIENT_ID and HQ_ACCESS_CLIENT_SECRET. Requires Node.js and installed project dependencies. Credential issuance returns a one-time value; only use an owner session in a trusted client that protects tool results.\nExit statuses: 0 help/normal shutdown, 1 runtime failure, 2 usage/precondition error. Stdout is reserved for MCP messages.\nRun npm run cli -- schema <command> to inspect input fields. Run directly with npx tsx cli/mcp.ts so package-manager output does not enter the protocol stream.",
+    "\n" + AUTHENTICATION_HELP + "\nRequires Node.js and installed project dependencies. Credential issuance returns a one-time value. Use an Owner session only in a trusted client that protects tool results.\nExit statuses: 0 help/normal shutdown, 1 runtime failure, 2 usage/precondition error. Stdout is reserved for MCP messages.\nRun npm run cli -- schema <command> to inspect input fields. Run directly with npx tsx cli/mcp.ts so package-manager output does not enter the protocol stream.",
   )
   .exitOverride();
 

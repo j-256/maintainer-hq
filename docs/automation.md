@@ -26,25 +26,26 @@ Revocation preserves prior goals and journal entries. It is idempotent and canno
 
 ## Personal credentials
 
-A personal credential lets your CLI or MCP read workspace information and edit metadata such as repository classifications and project associations. It acts on your behalf in a list of explicitly granted workspaces. HQ still checks your live role there. A Viewer can read, while an Operator or Owner can also edit. Removed memberships lose access. Provider operations, secret writes, and workspace administration use their existing authority.
+An HQ personal access token lets your CLI or MCP act on your behalf in explicitly granted workspaces. A Viewer can read workspace information, while an Operator or Owner can also edit metadata such as repository classifications and project associations. HQ checks your live role and token scopes on each request. Workspace administration currently requires a [human Owner session](access.md#human-sign-in). Provider operations and secret writes follow their own authorization rules.
 
 Sign in as a human Owner in every workspace you want to grant. Plan issuance with `personal_credential_plan`, using the review workspace as `workspaceId` and including it in `workspaceIds`. Supply a new `credentialId`, a label that identifies the client, and an expiry of 7, 30, or 90 days, or use `expiresInDays: null` for no expiry. Review the workspace names, scopes, and lifetime. The review itself still expires. A credential with no expiry counts toward the active limit and remains subject to membership checks and revocation. Call `personal_credential_issue` with the review workspace, plan ID, and fingerprint. The response contains the token once. Use a trusted CLI session and direct the value into protected storage. Keep it out of shared MCP output, shell arguments, clipboard history, and logs.
 
 To add explicitly selected workspaces to an active token, use `personal_credential_grant_plan` and `personal_credential_grant_apply` from a human session. Select a new grant as the review workspace and use the existing credential ID. Only the credential owner can add grants, and they must be an Owner in every newly selected workspace. The token and expiration date stay the same. Rotate the credential to restore a revoked grant deliberately.
 
-An Owner can use `personal_credentials_list` to inspect grants and `personal_credential_revoke` to remove a grant in that workspace. The token owner can revoke the whole credential with `allWorkspaces: true`. Grant and revocation activity is journaled in each affected workspace. No token values appear in lists or Activity. Use `hq schema <command>` for input fields. A personal credential uses `HQ_TOKEN` for steady-state CLI or MCP use with the same Access ingress pair described below.
+An Owner can use `personal_credentials_list` to inspect grants and `personal_credential_revoke` to remove a grant in that workspace. The token owner can revoke the whole credential with `allWorkspaces: true`. Grant and revocation activity is journaled in each affected workspace. No token values appear in lists or Activity. Use `hq schema <command>` for input fields. Set `HQ_TOKEN` to the HQ personal access token for unattended CLI or MCP use.
 
 ## Hosted transport
 
-For an Access-protected host, configure these values through a protected environment or credential store:
+Set `HQ_URL` to the HTTPS workspace origin and choose one mode per process. Load credentials through a protected environment or credential store.
 
-- `HQ_URL`: the HTTPS workspace origin
-- `HQ_TOKEN`: a personal credential, workspace Reporter or Reader, or enrolled Publisher credential
-- `HQ_ACCESS_CLIENT_ID` and `HQ_ACCESS_CLIENT_SECRET`: the separately approved Access service credential pair
+| Mode | What to set | How HQ grants access |
+| --- | --- | --- |
+| Human sign-in | `HQ_ACCESS_TOKEN`, your short-lived Cloudflare sign-in session | HQ verifies the signed identity forwarded by Cloudflare and checks your live workspace role. |
+| Unattended automation | `HQ_TOKEN`, an HQ personal access token or enrolled Reader, Reporter, or Publisher credential. For a Cloudflare-protected workspace, also set the Cloudflare service token pair `HQ_ACCESS_CLIENT_ID` and `HQ_ACCESS_CLIENT_SECRET`. | The Cloudflare service token lets the client reach HQ without a human sign-in. The HQ credential supplies the workspace grants and scopes. |
 
-The shared CLI and stdio MCP client sends both `CF-Access-Client-Id` and `CF-Access-Client-Secret` on every machine request, alongside the HQ bearer in `Authorization`. The Access service credential passes only the ingress gate. It neither grants membership nor substitutes for the HQ token. The paired-header contract and Service Auth policy are described in [Cloudflare's service-token documentation](https://developers.cloudflare.com/cloudflare-one/access-controls/service-credentials/service-tokens/). Deployments must verify the actual policy, including alternate ingress, before relying on this flow.
+The CLI and stdio MCP send the Cloudflare service token in `CF-Access-Client-Id` and `CF-Access-Client-Secret`, and the HQ token in `Authorization`. Configure the Cloudflare service token separately from the HQ credential. Deployments must verify the Service Auth policy and alternate ingress before relying on this flow. See [Cloudflare's service-token documentation](https://developers.cloudflare.com/cloudflare-one/access-controls/service-credentials/service-tokens/).
 
-Do not combine these machine credentials with `HQ_ACCESS_TOKEN`, which represents an explicit human session. Mixed modes, incomplete pairs, unsafe header values, insecure remote URLs, and credential-bearing redirects are rejected. Loopback `--dev` suppresses every credential variable. Login pages produce an actionable non-API error without printing proxy response bodies. No Access bypass or service credential is provisioned by the application credential screen.
+The client rejects mixed modes, incomplete pairs, unsafe header values, insecure remote URLs, and credential-bearing redirects. Loopback `--dev` suppresses credential variables. Sign-in pages produce guidance for the selected mode without printing proxy response bodies.
 
 ## CLI and MCP parity
 
