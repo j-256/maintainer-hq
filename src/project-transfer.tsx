@@ -221,7 +221,7 @@ function TransferFacts({ preview }: { preview: TransferPreview }) {
                       ).get(credential.sourceId) ?? credential.sourceId}
                     </span>
                   ) : null}
-                  <span>Expires {dates.dateTime(credential.expiresAt)}</span>
+                  <span>{credential.expiresAt === null ? "No expiry" : "Expires " + dates.dateTime(credential.expiresAt)}</span>
                 </li>
               ))}
             </ul>

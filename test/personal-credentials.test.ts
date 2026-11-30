@@ -159,7 +159,7 @@ it("issues exactly the reviewed workspaces and lets an administrator revoke only
     credentialId: "test-personal",
     name: "Codex",
     workspaceIds: [workspaceId, "south"],
-    expiresInDays: 7,
+    expiresInDays: null,
   };
   const planResponse = await command("personal_credential_plan", fields);
   expect(planResponse.status).toBe(200);
@@ -178,7 +178,10 @@ it("issues exactly the reviewed workspaces and lets an administrator revoke only
   const approved = { workspaceId, planId: freshReview.planId, fingerprint: freshReview.fingerprint };
   const issueResponse = await command("personal_credential_issue", approved);
   expect(issueResponse.status).toBe(200);
-  const { token: issued } = await issueResponse.json() as { token: string };
+  const { token: issued, credential } = await issueResponse.json() as {
+    token: string; credential: { expiresAt: string | null };
+  };
+  expect(credential.expiresAt).toBeNull();
   expect(issued).toMatch(/^hqu_[a-f0-9]{64}$/);
   expect((await command("personal_credential_issue", approved)).status).toBe(409);
   expect(
@@ -193,7 +196,7 @@ it("issues exactly the reviewed workspaces and lets an administrator revoke only
   expect(grantReview.status).toBe(200);
   const grantPlan = await grantReview.json() as typeof plan;
   expect(grantPlan).toMatchObject({
-    credential: { id: fields.credentialId, name: fields.name, expiresAt: expect.any(String) },
+    credential: { id: fields.credentialId, name: fields.name, expiresAt: null },
   });
   const extraGrant = { workspaceId: "east", planId: grantPlan.planId, fingerprint: grantPlan.fingerprint };
   expect((await command("personal_credential_grant_apply", extraGrant)).status).toBe(200);
@@ -205,6 +208,11 @@ it("issues exactly the reviewed workspaces and lets an administrator revoke only
     (await request("/api/commands/workspace_view", { workspaceId: "east", view: "workspace" }, issued)).status,
   ).toBe(200);
 
+  expect((await request("/api/commands/project_create", {
+    workspaceId: "east",
+    name: "Permanent grant",
+    description: "",
+  }, issued)).status).toBe(200);
   const revoke = { workspaceId: "south", credentialId: fields.credentialId };
   expect((await command("personal_credential_revoke", { ...revoke, allWorkspaces: true }, "other")).status).toBe(404);
   expect((await command("personal_credential_revoke", revoke, "other")).status).toBe(200);

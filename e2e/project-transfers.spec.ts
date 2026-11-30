@@ -556,6 +556,16 @@ for (const theme of ["light", "dark"] as const)
         theme,
       async ({ page, request }) => {
         const project = await createProject(request, true);
+        const credentialId = crypto.randomUUID();
+        const credentialName = "Personal transfer fixture " + credentialId;
+        const plan = await command<{ planId: string; fingerprint: string }>(
+          request, "personal_credential_plan", {
+            credentialId, name: credentialName, workspaceIds: [SOURCE], expiresInDays: null,
+          },
+        );
+        await command(request, "personal_credential_issue", {
+          planId: plan.planId, fingerprint: plan.fingerprint,
+        });
         await page.setViewportSize(viewport);
         await page.addInitScript(
           (value) => localStorage.setItem("hq.theme.v1", value),
@@ -563,6 +573,10 @@ for (const theme of ["light", "dark"] as const)
         );
         await inspect(page, project);
         await review(page);
+        await page.getByText(/^Workspace credentials/).click();
+        await expect(
+          page.getByRole("listitem").filter({ hasText: credentialName }),
+        ).toContainText("No expiry");
         const dialog = page.getByRole("alertdialog", {
           name: "Confirm workspace transfer",
           exact: true,
