@@ -375,11 +375,14 @@ describe("Workspace-owned GitHub sources", () => {
     expect(Date.parse(narrowed[0].expiresAt)).toBe(
       Date.parse(before[0].observedAt) + 10 * LIMITS.MINUTE_MS,
     );
-    source = await service.githubSourceUpdate({
+    await service.githubRefresh(refresh("before-disable"));
+    source = await service.githubSourceSetEnabled({
       ...sourceInput,
       revision: source.revision,
-      source: { ...fields(), enabled: false },
+      enabled: false,
     });
+    expect(source.enabled).toBe(false);
+    expect((await read("before-disable")).status).toBe("cancelled");
     expect(
       (await service.observations({ workspaceId: WORKSPACE }))[0].expiresAt,
     ).toBe(new Date(now).toISOString());

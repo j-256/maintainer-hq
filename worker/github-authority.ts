@@ -22,18 +22,23 @@ export function githubActorGuard(
   subject: string,
   tokenId: string | null,
   now: string,
-  admin = false,
+  capability: typeof CAPABILITY.OPERATE | typeof CAPABILITY.ADMIN | typeof CAPABILITY.GITHUB_SOURCE_SCHEDULE = CAPABILITY.OPERATE,
 ) {
+  const scheduling = capability === CAPABILITY.GITHUB_SOURCE_SCHEDULE;
   return {
     sql: [
       "EXISTS (SELECT 1 FROM members m WHERE m.workspace_id = ? AND m.subject = ?",
-      admin ? "AND m.role = 'owner'" : "AND m.role IN ('owner', 'operator')",
+      capability === CAPABILITY.OPERATE
+        ? "AND m.role IN ('owner', 'operator')"
+        : "AND m.role = 'owner'",
       "AND (? IS NULL OR EXISTS (SELECT 1 FROM credentials c WHERE c.id = ?",
       "AND c.workspace_id = m.workspace_id AND c.owner_subject = m.subject",
+      scheduling ? "AND c.source_id IS NULL" : "",
       "AND c.revoked_at IS NULL AND c.expires_at > ?",
       "AND c.expires_at > strftime('%Y-%m-%dT%H:%M:%fZ', 'now')",
       "AND EXISTS (SELECT 1 FROM json_each(c.scopes_json) WHERE value = ?)",
-      "AND EXISTS (SELECT 1 FROM json_each(c.scopes_json) WHERE value = ?))))",
+      scheduling ? "" : "AND EXISTS (SELECT 1 FROM json_each(c.scopes_json) WHERE value = ?)",
+      ")))",
     ].join(" "),
     values: [
       workspaceId,
@@ -41,8 +46,8 @@ export function githubActorGuard(
       tokenId,
       tokenId,
       now,
-      admin ? CAPABILITY.ADMIN : CAPABILITY.OPERATE,
-      CAPABILITY.READ,
+      capability,
+      ...(scheduling ? [] : [CAPABILITY.READ]),
     ],
   };
 }

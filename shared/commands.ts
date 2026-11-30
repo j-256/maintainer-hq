@@ -134,6 +134,7 @@ import {
 } from "./sources";
 import {
   githubEnrollInput,
+  githubSourceEnabledInput,
   githubUpdateInput,
   githubCredentialListInput,
   githubRefreshInput,
@@ -1190,6 +1191,12 @@ export const commands = {
     title: "List workspace-bound GitHub credential references without values",
     readOnly: true,
   },
+  github_sources_list: {
+    schema: workspaceInput.strict(),
+    method: "githubSourcesList",
+    title: "List GitHub source names, enabled states, and revisions in a workspace",
+    readOnly: true,
+  },
   github_source_get: {
     schema: sourceInput,
     method: "githubSourceGet",
@@ -1227,6 +1234,12 @@ export const commands = {
     schema: githubUpdateInput,
     method: "githubSourceUpdate",
     title: "Save GitHub scope, credential reference, and refresh settings",
+    readOnly: false,
+  },
+  github_source_set_enabled: {
+    schema: githubSourceEnabledInput,
+    method: "githubSourceSetEnabled",
+    title: "Enable or disable scheduling for one GitHub evidence source",
     readOnly: false,
   },
   github_refresh: {
@@ -1531,6 +1544,7 @@ export function commandAnnotations(name: string, readOnly: boolean) {
       "source_update",
       "publisher_credential_revoke",
       "github_source_update",
+      "github_source_set_enabled",
       "github_refresh_cancel",
       "hooks_connection_save",
       "hooks_policy_apply",

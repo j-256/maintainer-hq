@@ -1283,6 +1283,9 @@ export class WorkspaceService {
   sourceGet(input: unknown) {
     return new SourceService(this).get(input);
   }
+  githubSourcesList(input: unknown) {
+    return new GitHubSources(this).list(input);
+  }
   githubSourceGet(input: unknown) {
     return new GitHubSources(this).get(input);
   }
@@ -1297,6 +1300,9 @@ export class WorkspaceService {
   }
   githubCredentials(input: unknown) {
     return new GitHubSources(this).credentialReferences(input);
+  }
+  githubSourceSetEnabled(input: unknown) {
+    return new GitHubSources(this).setEnabled(input);
   }
   githubRefresh(input: unknown) {
     return new GitHubJobs(this).refresh(input);

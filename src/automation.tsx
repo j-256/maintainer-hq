@@ -44,9 +44,15 @@ import { useDateTime } from "./date-time";
 import "./membership.css";
 import "./automation.css";
 
-const PROFILE_LABEL = { reporter: "Reporter", reader: "Reader" } as const;
+const PROFILE_LABEL = {
+  reporter: "Reporter",
+  reader: "Reader",
+  [AUTOMATION_PROFILE.GITHUB_SOURCE_SCHEDULE]: "GitHub Scheduler",
+} as const;
 const NO_EXPIRY_VALUE = "none";
 const PROFILE_DESCRIPTION = {
+  [AUTOMATION_PROFILE.GITHUB_SOURCE_SCHEDULE]:
+    "Read GitHub source settings and pause or resume collection in this workspace.",
   reporter:
     "Publish progress and verbatim goals for one reporter. No workspace reads, expectation edits, provider operations, or access management.",
   reader:
@@ -55,6 +61,7 @@ const PROFILE_DESCRIPTION = {
 const PROFILE_SUMMARY = {
   reporter: "Publish progress and goals for one reporter ID.",
   reader: "Read workspace data.",
+  [AUTOMATION_PROFILE.GITHUB_SOURCE_SCHEDULE]: "Pause or resume GitHub collection in this workspace.",
 } as const;
 const timeout = () => AbortSignal.timeout(AUTOMATION_LIMITS.REQUEST_TIMEOUT_MS);
 
@@ -561,7 +568,7 @@ function CreateAutomation({
                   value={profile}
                   onValueChange={(value) => {
                     setProfile(value as AutomationProfile);
-                    if (value === AUTOMATION_PROFILE.REPORTER && days === null)
+                    if (value !== AUTOMATION_PROFILE.READER && days === null)
                       setDays(AUTOMATION_DEFAULT_DURATION);
                   }}
                   disabled={busy}
@@ -578,6 +585,9 @@ function CreateAutomation({
                     </SelectItem>
                     <SelectItem value={AUTOMATION_PROFILE.READER}>
                       Reader
+                    </SelectItem>
+                    <SelectItem value={AUTOMATION_PROFILE.GITHUB_SOURCE_SCHEDULE}>
+                      {PROFILE_LABEL[AUTOMATION_PROFILE.GITHUB_SOURCE_SCHEDULE]}
                     </SelectItem>
                   </SelectContent>
                 </Select>

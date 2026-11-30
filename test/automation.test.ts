@@ -104,7 +104,136 @@ beforeEach(async () => {
 });
 afterEach(() => vi.restoreAllMocks());
 
+async function addGitHubRepository() {
+  const repository = await service.createRepository({
+    ...workspace,
+    repository: {
+      fullName: "example/repo",
+      description: "GitHub scheduling fixture",
+      projectId: "project",
+      classification: "watchlist",
+      lifecycle: "active",
+      expectations: DEFAULT_EXPECTATIONS,
+    },
+  });
+  return repository.id;
+}
+
 describe("Reviewed automation credentials", () => {
+  it("delegates scheduling across one workspace without granting workspace admin", async () => {
+    const repositoryId = await addGitHubRepository();
+    const settings = {
+      name: "Scheduled GitHub reads",
+      repositoryIds: [repositoryId],
+      freshnessMinutes: 30,
+      enabled: false,
+      credentialRef: null,
+      refreshIntervalMinutes: 5,
+    };
+    const target = { ...workspace, sourceId: "target" };
+    const neighbor = { ...workspace, sourceId: "neighbor" };
+    await service.githubSourceEnroll({ ...target, source: { ...settings, enabled: true } });
+    const issued = await issue({
+      ...fields("source-toggle"),
+      profile: "github-scheduling",
+      reporterId: null,
+    });
+    expect(issued.credential).toMatchObject({ profile: "github-scheduling" });
+    await service.githubSourceEnroll({ ...neighbor, source: settings });
+    const otherWorkspace = { workspaceId: "beta", sourceId: target.sourceId };
+    await as({ subject: "other", displayName: "Other" }).githubSourceEnroll({
+      ...otherWorkspace,
+      source: { ...settings, repositoryIds: [] },
+    });
+    const actor = as(await principal(issued.token));
+    const turnOff = { ...target, revision: 1, enabled: false };
+    await expect(actor.githubSourceGet(target)).resolves.toMatchObject({ enabled: true });
+    await expect(actor.githubSourcesList(workspace)).resolves.toEqual([
+      { id: neighbor.sourceId, name: settings.name, enabled: false, revision: 1 },
+      { id: target.sourceId, name: settings.name, enabled: true, revision: 1 },
+    ]);
+    await expect(actor.githubSourceSetEnabled({
+      ...neighbor, revision: 1, enabled: true,
+    })).resolves.toMatchObject({ enabled: true, revision: 2 });
+    await expect(actor.githubSourcesList({ workspaceId: otherWorkspace.workspaceId })).rejects.toMatchObject({ code: "not_found" });
+    await expect(actor.githubSourceSetEnabled({
+      ...otherWorkspace, revision: 1, enabled: true,
+    })).rejects.toMatchObject({ code: "not_found" });
+    await expect(actor.githubSourceUpdate({ ...target, revision: 1, source: settings })).rejects.toMatchObject({ code: "forbidden" });
+    await expect(actor.automationCredentials(workspace)).rejects.toMatchObject({ code: "forbidden" });
+    await expect(actor.githubSourceSetEnabled(turnOff)).resolves.toMatchObject({
+      id: target.sourceId,
+      enabled: false,
+      revision: 2,
+      name: settings.name,
+      repositoryIds: settings.repositoryIds,
+      freshnessMinutes: settings.freshnessMinutes,
+    });
+    await expect(actor.githubSourceSetEnabled(turnOff)).rejects.toMatchObject({ code: "revision_conflict" });
+    await expect(actor.githubSourceSetEnabled({
+      ...turnOff, revision: 2, enabled: true,
+    })).resolves.toMatchObject({ enabled: true, revision: 3 });
+    await expect(actor.githubSourceSetEnabled({
+      ...turnOff, revision: 3, enabled: true,
+    })).resolves.toMatchObject({ enabled: true, revision: 3 });
+    await expect(actor.snapshot(workspace)).rejects.toMatchObject({ code: "forbidden" });
+    await expect(service.automationCredentials(workspace)).resolves.toEqual([
+      expect.objectContaining({ id: "source-toggle", profile: "github-scheduling" }),
+    ]);
+    await service.automationCredentialRevoke({ ...workspace, credentialId: "source-toggle" });
+    await expect(actor.githubSourceSetEnabled({ ...turnOff, revision: 3 })).rejects.toMatchObject({ code: "forbidden" });
+  });
+
+  it("rechecks Owner membership and live token at the toggle boundary", async () => {
+    const target = { ...workspace, sourceId: "target" };
+    const repositoryId = await addGitHubRepository();
+    const source = {
+      name: "Scheduled GitHub reads",
+      repositoryIds: [repositoryId],
+      freshnessMinutes: 30,
+      enabled: true,
+      credentialRef: null,
+      refreshIntervalMinutes: 5,
+    };
+    await service.githubSourceEnroll({ ...target, source });
+    const grant: AutomationPlanFields = {
+      ...fields("source-toggle"),
+      profile: "github-scheduling",
+      reporterId: null,
+    };
+    await expect(service.automationCredentialPlan({ ...grant, expiresInDays: null })).rejects.toMatchObject({ name: "ZodError" });
+    const plan = await service.automationCredentialPlan(grant);
+    expect(plan).toMatchObject({
+      workspaceId: workspace.workspaceId,
+      scopes: [CAPABILITY.GITHUB_SOURCE_SCHEDULE],
+    });
+    const issued = await service.automationCredentialIssue({
+      ...workspace, planId: plan.planId, fingerprint: plan.fingerprint,
+    });
+
+    const actor = as(await principal(issued.token));
+    const turnOff = { ...target, revision: 1, enabled: false };
+    await bindings.HQ_DB.prepare(
+      "UPDATE members SET role='operator' WHERE workspace_id='alpha' AND subject='owner'",
+    ).run();
+    await expect(actor.githubSourceSetEnabled(turnOff)).rejects.toMatchObject({ code: "forbidden" });
+    await bindings.HQ_DB.prepare(
+      "UPDATE members SET role='owner' WHERE workspace_id='alpha' AND subject='owner'",
+    ).run();
+    now += 7 * AUTOMATION_LIMITS.DAY_MS;
+    await expect(actor.githubSourceSetEnabled(turnOff)).rejects.toMatchObject({ code: "unauthorized" });
+    now -= 7 * AUTOMATION_LIMITS.DAY_MS;
+
+    const authorize = actor.authorize.bind(actor);
+    vi.spyOn(actor, "authorize").mockImplementation(async (...args) => {
+      const result = await authorize(...args);
+      await service.automationCredentialRevoke({ ...workspace, credentialId: grant.credentialId });
+      return result;
+    });
+    await expect(actor.githubSourceSetEnabled(turnOff)).rejects.toMatchObject({ code: "revision_conflict" });
+    await expect(service.githubSourceGet(target)).resolves.toMatchObject({ enabled: true, revision: 1 });
+  });
+
   it("binds reviews to the initiating credential and refuses a cached actor after credential revocation", async () => {
     const token = "synthetic-owner-administration";
     await bindings.HQ_DB.prepare(
