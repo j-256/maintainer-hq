@@ -106,3 +106,25 @@
 .github-app-row .github-app-select {
   max-width: 100%;
 }
+.github-alert-access {
+  gap: 12px;
+}
+.github-alert-access .github-alert-selection {
+  list-style: disc;
+  padding-inline-start: 24px;
+}
+.github-alert-access .source-card-heading {
+  flex-wrap: wrap;
+}
+.github-alert-access > .github-app-form {
+  padding-block: 16px;
+}
+.github-alert-access select {
+  max-width: 32rem;
+}
+.github-alert-access > p {
+  margin-block: 0;
+}
+.github-alert-access > button {
+  justify-self: start;
+}

@@ -70,6 +70,7 @@ export function GitHubAppRegistrationEditor({
   workspaceId,
   initial,
   mode,
+  collectionAccount,
   onClose,
   onPrepared,
   onReview,
@@ -77,6 +78,7 @@ export function GitHubAppRegistrationEditor({
   workspaceId: string;
   initial?: GitHubAppMetadata;
   mode: "guided" | "import" | "edit";
+  collectionAccount?: string;
   onClose: (saved?: boolean) => void;
   onPrepared: (attempt: GitHubAppManifestAttempt) => void;
   onReview: (review: GitHubAppRegistrationReview) => void;
@@ -84,9 +86,10 @@ export function GitHubAppRegistrationEditor({
   const [draft, setDraft] = useState({
     name: initial?.name ?? "",
     appId: initial ? String(initial.appId) : "",
-    account: "",
+    account: collectionAccount ?? "",
     accountType: "User" as "User" | "Organization",
-    visibility: initial?.visibility ?? ("public" as "public" | "private"),
+    visibility:
+      initial?.visibility ?? (collectionAccount ? "private" : "public"),
     capabilities: initial?.capabilities ?? [GITHUB_CAPABILITY.COLLECTION],
     replaceKey: !initial,
   });
@@ -188,6 +191,7 @@ export function GitHubAppRegistrationEditor({
                     required
                     pattern="[a-zA-Z0-9][a-zA-Z0-9-]{0,38}"
                     value={draft.account}
+                    readOnly={Boolean(collectionAccount)}
                     onChange={(event) =>
                       change({ account: event.target.value })
                     }
@@ -255,6 +259,7 @@ export function GitHubAppRegistrationEditor({
               workspace public.
             </p>
             <GitHubCapabilities
+              disabled={Boolean(collectionAccount)}
               value={draft.capabilities}
               onChange={(capabilities) => change({ capabilities })}
             />

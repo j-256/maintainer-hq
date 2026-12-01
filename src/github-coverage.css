@@ -244,3 +244,15 @@
     padding: 16px;
   }
 }
+.coverage-alert-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  margin-block-start: 8px;
+}
+.coverage-alert-actions label {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
