@@ -11,7 +11,12 @@ import {
   RefreshCw,
   ShieldCheck,
 } from "lucide-react";
-import { CAPABILITY, idSchema, type Snapshot } from "../shared/domain";
+import {
+  CAPABILITY,
+  idSchema,
+  type Repository,
+  type Snapshot,
+} from "../shared/domain";
 import {
   GITHUB_REFRESH_LIMITS,
   githubRefreshActive,
@@ -19,6 +24,15 @@ import {
   type GitHubSource,
   type GitHubRefresh,
 } from "../shared/github";
+import {
+  ALERT_ATTEMPT,
+  ALERT_REFRESH,
+  ALERT_REPOSITORY,
+  ALERT_SETUP,
+  ALERT_SOURCE,
+  alertRepositoryIds,
+  rememberAlertRegistration,
+} from "./github-alert-access-route";
 import { GITHUB_CHECK_LABELS } from "../shared/github-evidence";
 import { GITHUB_STOP_LABELS } from "../shared/github-diagnostics";
 import {
@@ -69,6 +83,11 @@ import { SOURCE_REQUEST_TIMEOUT_MS } from "./source-editor";
 import "./sources.css";
 import "./github.css";
 
+const GitHubAlertAccess = lazy(() =>
+  import("./github-alert-access").then(({ GitHubAlertAccess }) => ({
+    default: GitHubAlertAccess,
+  })),
+);
 const GitHubApps = lazy(() =>
   import("./github-apps").then((module) => ({ default: module.GitHubApps })),
 );
@@ -851,6 +870,51 @@ export function GitHubSources({ snapshot }: { snapshot: Snapshot }) {
       : params.get("view") === "connections"
         ? "connections"
         : "coverage";
+  const setupId = params.get(ALERT_SETUP);
+  const alertIds = view === "coverage" ? alertRepositoryIds(params) : null;
+  const alertRepositories = alertIds
+    ?.map((id) =>
+      snapshot.repositories.find(
+        (repo) => repo.id === id && repo.lifecycle === "active",
+      ),
+    )
+    .filter((repo): repo is Repository => Boolean(repo));
+  const showAlertSetup = view === "coverage" && params.has(ALERT_SETUP);
+  function updateAlertSetup(values: Record<string, string>) {
+    const current = new URLSearchParams(window.location.search);
+    if (
+      current.get(ALERT_SETUP) !== setupId ||
+      current.get("workspace") !== snapshot.workspace.id ||
+      (current.get("view") && current.get("view") !== "coverage")
+    )
+      return;
+    for (const [key, value] of Object.entries(values)) current.set(key, value);
+    setParams(current, { replace: true, preventScrollReset: true });
+  }
+  function closeAlertSetup() {
+    setParams(
+      (before) => {
+        const after = new URLSearchParams(before);
+        for (const key of [
+          ALERT_SETUP,
+          ALERT_REPOSITORY,
+          ALERT_ATTEMPT,
+          ALERT_SOURCE,
+          ALERT_REFRESH,
+        ])
+          after.delete(key);
+        return after;
+      },
+      { flushSync: true },
+    );
+    requestAnimationFrame(() => {
+      const first = alertIds?.[0];
+      (
+        document.getElementById("configure-alerts-" + first) ??
+        document.getElementById("github-sources-heading")
+      )?.focus();
+    });
+  }
   const sourceId = params.get("source");
   const refreshId = params.get("refresh");
   const validReference =
@@ -983,8 +1047,87 @@ export function GitHubSources({ snapshot }: { snapshot: Snapshot }) {
         <Suspense fallback={<p role="status">Opening authentication...</p>}>
           <GitHubApps snapshot={snapshot} onEditingChange={setAppEditing} />
         </Suspense>
+      ) : showAlertSetup ? (
+        idSchema.safeParse(setupId).success &&
+        setupId &&
+        alertRepositories?.length === alertIds?.length &&
+        alertRepositories?.length ? (
+          <Suspense
+            fallback={<p role="status">Opening alert access setup...</p>}
+          >
+            <GitHubAlertAccess
+              key={
+                snapshot.workspace.id +
+                ":" +
+                setupId +
+                ":" +
+                alertRepositories.map((repo) => repo.fullName).join(",")
+              }
+              snapshot={snapshot}
+              repositories={alertRepositories}
+              setupId={setupId}
+              attemptId={params.get(ALERT_ATTEMPT)}
+              refreshId={
+                idSchema.safeParse(params.get(ALERT_REFRESH)).success
+                  ? params.get(ALERT_REFRESH)
+                  : null
+              }
+              refreshSourceId={params.get(ALERT_SOURCE)}
+              onRegistrationPrepared={(id) =>
+                updateAlertSetup({ [ALERT_ATTEMPT]: id })
+              }
+              rememberRegistration={(id) =>
+                rememberAlertRegistration(snapshot.workspace.id, id, params)
+              }
+              onRefresh={(source, id) =>
+                updateAlertSetup({
+                  [ALERT_SOURCE]: source,
+                  [ALERT_REFRESH]: id,
+                })
+              }
+              onRestart={() => {
+                setParams(
+                  (before) => {
+                    const after = new URLSearchParams(before);
+                    after.set(ALERT_SETUP, crypto.randomUUID());
+                    for (const key of [
+                      ALERT_ATTEMPT,
+                      ALERT_SOURCE,
+                      ALERT_REFRESH,
+                    ])
+                      after.delete(key);
+                    return after;
+                  },
+                  { replace: true },
+                );
+              }}
+              onClose={closeAlertSetup}
+            />
+          </Suspense>
+        ) : (
+          <div role="alert" className="source-error">
+            <p>
+              One or more repositories are unavailable. Start setup again from
+              Coverage.
+            </p>
+            <Button variant="outline" onClick={closeAlertSetup}>
+              Back to coverage
+            </Button>
+          </div>
+        )
       ) : view === "coverage" ? (
         <GitHubCoverageView
+          setupAlertAccess={(ids) => {
+            setParams((before) => {
+              const after = new URLSearchParams(before);
+              after.set("workspace", snapshot.workspace.id);
+              after.set(ALERT_SETUP, crypto.randomUUID());
+              after.delete("source");
+              after.delete("refresh");
+              for (const id of ids) after.append(ALERT_REPOSITORY, id);
+              return after;
+            });
+          }}
           snapshot={snapshot}
           edit={(id) => {
             const source = sources.find((item) => item.id === id);

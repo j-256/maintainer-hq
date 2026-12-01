@@ -16,8 +16,11 @@ import {
 } from "../shared/github-coverage";
 import {
   GITHUB_CHECK_LABELS,
+  GITHUB_SECURITY_KEYS,
+  type GitHubCheckKey,
   type GitHubCheck,
 } from "../shared/github-evidence";
+import { Checkbox } from "./components/ui/checkbox";
 import { Button } from "./components/ui/button";
 import { StatusBadge, type StatusTone } from "./components/ui/status";
 import {
@@ -36,6 +39,7 @@ import { expectationHref } from "../shared/expectation-resolution";
 import "./github-coverage.css";
 
 const CLOCK_MS = 60 * 1000;
+const SECURITY_CHECKS = new Set<GitHubCheckKey>(GITHUB_SECURITY_KEYS);
 const COVERAGE_TONES: Record<GitHubCoverageState, StatusTone> = {
   current: "info",
   requirements_met: "info",
@@ -367,13 +371,17 @@ export function GitHubCoverageView({
   snapshot,
   edit,
   inspect,
+  setupAlertAccess,
 }: {
   snapshot: Snapshot;
+  setupAlertAccess: (ids: string[]) => void;
   edit: (id: string) => void;
   inspect: Inspect;
 }) {
   const [params, setParams] = useSearchParams();
   const [expanded, setExpanded] = useState<string | null>(null);
+  const [selectedAlerts, setSelectedAlerts] = useState<string[]>([]);
+  const canSetUp = snapshot.capabilities.includes(CAPABILITY.ADMIN);
   const [now, setNow] = useState(Date.now);
   const resultsSummary = useRef<HTMLParagraphElement>(null);
   const dates = useDateTime();
@@ -514,6 +522,28 @@ export function GitHubCoverageView({
     resultsSummary.current?.focus({ preventScroll: true });
     resultsSummary.current?.scrollIntoView({ block: "start" });
   }
+  function hasAlertGap(row: GitHubCoverageRepository) {
+    return (
+      row.repository.lifecycle === "active" &&
+      row.state !== "current" &&
+      row.state !== "requirements_met" &&
+      row.sources.some(
+        (source) =>
+          source.evidence?.identityMatches &&
+          source.evidence.checks.some(
+            (check) =>
+              check.required &&
+              SECURITY_CHECKS.has(check.key) &&
+              (check.state === "unavailable" || check.state === "error"),
+          ),
+      )
+    );
+  }
+  const alertSelection = selectedAlerts.filter((id) =>
+    snapshot.repositories.some(
+      (repository) => repository.id === id && repository.lifecycle === "active",
+    ),
+  );
   const filtered = Boolean(
     selectedRepository ||
       search ||
@@ -667,6 +697,17 @@ export function GitHubCoverageView({
           <span>Updating refresh details...</span>
         ) : null}
       </div>
+      {canSetUp && alertSelection.length ? (
+        <div className="coverage-detail-actions">
+          <Button onClick={() => setupAlertAccess(alertSelection)}>
+            Set up alert access for {alertSelection.length}{" "}
+            {alertSelection.length === 1 ? "repository" : "repositories"}
+          </Button>
+          <Button variant="ghost" onClick={() => setSelectedAlerts([])}>
+            Clear selection
+          </Button>
+        </div>
+      ) : null}
       {visible.length ? (
         <table className="coverage-table" role="table">
           <caption className="sr-only">GitHub repository coverage</caption>
@@ -725,6 +766,51 @@ export function GitHubCoverageView({
                               .join(", ") + " unavailable"
                           : NEXT_STEP[row.state]}
                       </span>
+                      {canSetUp && hasAlertGap(row) ? (
+                        <div className="coverage-alert-actions">
+                          <label>
+                            <Checkbox
+                              aria-label={
+                                "Select " +
+                                row.repository.fullName +
+                                " for alert access"
+                              }
+                              checked={alertSelection.includes(
+                                row.repository.id,
+                              )}
+                              disabled={
+                                alertSelection.length >= size &&
+                                !alertSelection.includes(row.repository.id)
+                              }
+                              onCheckedChange={(checked) =>
+                                setSelectedAlerts((current) =>
+                                  checked === true
+                                    ? [
+                                        ...new Set([
+                                          ...current,
+                                          row.repository.id,
+                                        ]),
+                                      ]
+                                    : current.filter(
+                                        (id) => id !== row.repository.id,
+                                      ),
+                                )
+                              }
+                            />
+                            Select
+                          </label>
+                          <Button
+                            id={"configure-alerts-" + row.repository.id}
+                            size="sm"
+                            variant="ghost"
+                            onClick={() =>
+                              setupAlertAccess([row.repository.id])
+                            }
+                          >
+                            Set up alert access
+                          </Button>
+                        </div>
+                      ) : null}
                     </td>
                     <td data-label="Accepted evidence">
                       <span>

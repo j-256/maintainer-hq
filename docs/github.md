@@ -15,6 +15,12 @@ Access or feature gaps include direct links to the affected repository's access 
 
 Open the Authentication tab to use a deployment-owned [GitHub App](github-apps.md) through an explicit workspace grant. Apps are recommended; **Advanced: manual token** remains available for new and existing connections. Choose and save the credential reference deliberately, then inspect a new refresh receipt. A configured grant does not attest to provider permissions or scanner availability.
 
+## Set up security alert access
+
+From **Coverage**, choose **Set up alert access** on an affected repository, or select repositories from one GitHub account and start setup together. The guide keeps the selected repositories visible and checks whether you can prepare a grant. A deployment setup operator is required to prepare a new App grant. A workspace owner can review and accept a prepared grant or reuse an active collection-only grant for the exact selection.
+
+On GitHub, install the evidence collection App for the selected repositories and review its read permissions. Back in HQ, check the installation, review the workspace grant, and save the proposed connection. **Refresh GitHub evidence** opens the results for that refresh, with a separate outcome for each scanner and repository. A successful App installation can still leave a scanner unread if the GitHub feature or its data is unavailable.
+
 ## Resolve access or feature gaps
 
 The row names the unavailable checks. Open **Inspect** to see a remedy for each one. For a scanner, follow **Security settings on GitHub** and check that the named feature is available and enabled; code scanning also needs an analysis of the default branch. Then review the credential used by the connection. A fine-grained token or GitHub App needs the corresponding Dependabot alerts, Code scanning alerts or Secret scanning alerts read permission. The credential settings links are alternatives for different credential types, not a request to create every kind of credential. A generic denied read cannot determine whether the feature or credential is responsible.

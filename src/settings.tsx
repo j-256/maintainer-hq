@@ -19,6 +19,7 @@ import type { PreferenceRecord } from "../shared/preferences";
 import { SETTINGS_SECTIONS } from "../shared/settings-navigation";
 import { Button } from "./components/ui/button";
 import { Disclosure } from "@/components/ui/disclosure";
+import { alertRegistrationReturn } from "./github-alert-access-route";
 import "./settings.css";
 
 const MembershipSettings = lazy(() =>
@@ -77,6 +78,9 @@ function SettingsHome({ snapshot }: { snapshot: Snapshot }) {
   const callbackWorkspace =
     callback.get("githubAppWorkspace") ?? snapshot.workspace.id;
   const callbackAttempt = callback.get("githubAppAttempt");
+  const alertReturn =
+    callbackOutcome &&
+    alertRegistrationReturn(callbackWorkspace, callbackAttempt);
   const callbackQuery = new URLSearchParams({
     workspace: callbackWorkspace,
     view: "authentication",
@@ -105,9 +109,11 @@ function SettingsHome({ snapshot }: { snapshot: Snapshot }) {
           </p>
           <Link
             className="quiet-link"
-            to={"/settings/github?" + callbackQuery.toString()}
+            to={alertReturn || "/settings/github?" + callbackQuery.toString()}
           >
-            Inspect App registration
+            {alertReturn
+              ? "Resume alert access setup"
+              : "Inspect App registration"}
           </Link>
         </section>
       ) : null}
