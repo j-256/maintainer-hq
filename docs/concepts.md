@@ -1,52 +1,32 @@
 ---
 title: How HQ is organized
-description: Distinguish workspace access, project identity, repository evidence, and provider-owned resources.
+description: Choose where to record a project, track a repository, or configure a shared provider connection.
 ---
 
 # How HQ is organized
 
-A workspace is the shared membership, access, and integration boundary around a collection of projects. A project is the product, service, tool, or effort you maintain. Every HQ repository belongs to exactly one project, but a project can contain no repositories, one repository, or several. A repository remains a distinct source-code identity belonging to a provider; neither record is an alias for the other.
-
-```text
-Workspace: membership, access, connections, and credentials
-  Project: durable maintained effort
-    Repositories: required ownership, code identities, and expectations
-    Hooks: primary ownership of enrolled subscriptions
-    Monitoring: primary ownership of enrolled targets
-    Secrets: primary ownership of enrolled provider resources
-    Activity: immutable attribution and work reports
-```
-
-This containment is a data invariant, not only a navigation model. Repository creation, fleet enrollment, and metadata import require an owning project. Saving an enrolled Hookrelay subscription, monitoring target, or Secrets resource also requires one primary project. Explicit repository links can make an operational resource relevant to additional projects without changing that primary ownership. Shared resources retain one provider configuration and operation history.
-
-The workspace remains more than a visual folder only where sharing requires it: membership, invitations, provider connections, credentials, authorization, and workspace audit concerns cross project boundaries. A provider catalog can expose a resource before HQ enrolls it into a project. That discovery state is not a projectless maintained resource.
+A **workspace** is the group of people who can work together in HQ. A **project** is the effort they maintain. For example, a project for a website can own its frontend repository, a deployment hook, and an uptime monitor. A project can also start empty.
 
 ## What each decision means
 
-| Decision | What it controls | What it does not prove or change |
-| --- | --- | --- |
-| Workspace membership | Access to HQ data and permitted operations | Provider credentials or provider roles |
-| Project ownership | Containment of repositories and enrolled operational resources | GitHub ownership or deployment location |
-| Importance | Maintainer priority: Standard, High, or Critical | Incident severity or observed health |
-| Portfolio inclusion | Undecided, Planned, Listed, or Excluded visibility decision | Publication of a portfolio page |
-| Repository tracking | Maintained or watchlist intent | GitHub administration permission |
-| Expectations | Evidence and review requirements | Actual CI, scanning, or endpoint results |
-| Connection enrollment | Approved provider resources and HQ scope | New upstream authority |
-
-Assessment and organization controls take effect inside HQ. A repository review date appears in Overview when due; it is not an outbound reminder. Changing project lifecycle or disabling an HQ connection does not stop a provider's service. Use the specific [Monitoring](monitoring.md), [Hooks](hooks.md) or [Secrets](secrets.md) operation and inspect its exact review and receipt for a provider change. Unavailable operation controls name the missing capability instead of accepting an intent-only substitute. Portfolio publication and reusable secret-value storage are not provided by their metadata or inventory screens.
+| In HQ | Use it to |
+| --- | --- |
+| Project | Group repositories and enrolled resources. Each has one owning project. |
+| Importance | Give a project Standard, High, or Critical priority. An incident has its own severity. |
+| Portfolio | Record whether listing the project is Undecided, Planned, Listed, or Excluded. Publishing the listing is a separate action. |
+| Repository tracking | Classify a repository as Maintained or Watchlist. Its GitHub permissions are independent. |
+| Expectation | Record what should be true and when to review it. Overview shows reviews when due. |
+| Evidence | See what a source actually observed, when it checked, and which results it could read. |
+| Activity | Follow changes and work reports attributed to a project, repository, or goal. |
 
 ## Connections own provider access
 
-A connection belongs to a workspace and refers to independently provisioned provider authority that several projects can share. It can expose resources without pretending those resources are GitHub repositories. A connection's optional descriptive project context is only a hint; each enrolled target still receives an explicit primary project.
-
-GitHub webhooks are repository-scoped GitHub configuration. Hookrelay subscriptions are a different authority and can receive events unrelated to GitHub. Likewise, endpoint health describes a target, not every aspect of a repository's quality.
-
-Following a shared resource from a project does not narrow the effect of its provider operation. Review the full target and shared-impact information before confirming.
+Provider connections and credentials belong to the workspace, so projects can share them. A discovered resource gets an owning project when you enroll it. Links to other repositories show where else it matters. Before changing a shared resource, check the full target and affected projects in the review. See [integration availability](integrations.md).
 
 ## Moving is different from regrouping
 
-Assigning a repository to another project inside its workspace is an ordinary metadata edit. [Moving a project between workspaces](project-transfers.md) changes access and requires Owner membership in both. The exact review accounts for source enrollment, dependencies, history, and credentials. Unsupported provider dependencies block the move before any partial transfer.
+To regroup a repository in the same workspace, edit its project assignment. To [transfer a project to another workspace](project-transfers.md), an Owner in both workspaces must resolve dependencies and review the change in access.
 
 ## Local and hosted are the same product
 
-The hosted application runs defined, authorized operations against HQ state or supported provider APIs. It does not run a remote shell on your machine. Local development uses the same application with an isolated loopback identity. Local publishers contribute checkout observations; when they are offline, those observations become stale rather than preventing you from opening the dashboard.
+[Local development](development.md) runs HQ with an isolated identity. [Local publishers](publishing.md) send checkout observations to a workspace. If a publisher goes offline, its observations age and the hosted dashboard stays available.

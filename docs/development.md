@@ -5,7 +5,7 @@ description: Run the same HQ application with isolated identity, persistent loca
 
 # Local development
 
-Use Node.js 22.18 or newer and the repository lockfile. Development runs the same application with an isolated loopback-only owner identity; it is not a different local product.
+From a checkout with Node.js 22.18.0 or newer, install the locked dependencies and prepare the loopback development database.
 
 ```bash
 npm ci
@@ -13,9 +13,9 @@ npm run dev:prepare
 npm run dev
 ```
 
-Open `http://127.0.0.1:5178/activity`. The seed is idempotent and does not fabricate repository health. The development database and local journal persist under `.wrangler/state`; restarting the server does not clear them. Preserve that directory privately if it matters. Do not expose this server through a tunnel or bind it to a public interface.
+Open `http://127.0.0.1:5178/activity`. The idempotent seed supplies an isolated owner, while repository health requires observed evidence. The database and journal persist under `.wrangler/state` across restarts. Keep that directory private.
 
-The isolated development identity is not a security boundary for real provider authority. Use only synthetic or deliberately isolated test credentials. UI credential-storage tests can place a synthetic `PROVIDER_CREDENTIAL_KEYS` keyring in the ignored, owner-only `.dev.vars` file. Never install a real broad provider token or production decryption key there. Changing a provider token in the development database does not revoke it upstream.
+Keep the server on loopback and use synthetic or isolated test credentials. UI credential-storage tests may load a synthetic `PROVIDER_CREDENTIAL_KEYS` keyring from an ignored, owner-only `.dev.vars`. Keep production keys and broad provider tokens out of development. Changing a stored token leaves upstream authorization in effect.
 
 ## Verify changes
 
@@ -25,9 +25,9 @@ npm run test:e2e
 npm run test:release
 ```
 
-Checks exercise the Workers/D1 runtime, authorization, revisions, exact retries, evidence assessment, reviewed operations, scoped push, and publication hygiene. Browser tests use synthetic workspaces and an isolated database on port 5179. Their reset must never target the development journal or a production database.
+The checks cover Workers/D1 authorization, revisions, exact retries, evidence, reviewed operations, push, and publication hygiene. Browser tests reset isolated synthetic state on port 5179. Keep them away from `.wrangler/state` and production.
 
-D1 volume tests use `D1_VOLUME_TEST_TIMEOUT_MS` from `test/helpers/timeouts.ts` to allow repeated domain operations to finish on shared CI runners. Ordinary tests retain Vitest's default timeout. This test completion budget is separate from application deadlines and does not relax capacity, query-budget, or recovery assertions. When investigating a timeout, also inspect the following test for unfinished database work from the timed-out case.
+D1 volume tests use `D1_VOLUME_TEST_TIMEOUT_MS` from `test/helpers/timeouts.ts`. If one times out, also inspect the following test for unfinished database work. Ordinary tests use the Vitest default. Application deadlines and capacity assertions remain independent.
 
 To test alongside an interactive preview, give the test run its own state directory and port. `HQ_E2E_STATE` selects both Wrangler's synthetic database state and the E2E Vite cache; it has no effect on production builds or normal development mode. Do not reuse an active preview's state directory. Run one browser test process per state directory and output directory.
 
@@ -47,10 +47,8 @@ npm run docs:check
 npm run docs:dev
 ```
 
-The static docs site has its own locked build dependencies. It reads the Markdown guides directly and uses local search. It has no HQ database or provider credentials. [Documentation maintenance](documentation.md) describes content, link, browser, and deployment checks.
+The site reads the guides and serves a local static search index. See [documentation maintenance](documentation.md) for link, browser, and deployment checks.
 
 ## Production is a reviewed deployment
 
-The checked-in development and placeholder hosting configuration is not a production identity configuration. Use the [offline release workflow](release.md) and [hosting gates](hosting.md) to build and inspect a concrete protected deployment. The production entrypoint excludes the development owner adapter.
-
-Preserve database, binding, identity, credential, and provider recovery separately. A code rollback is not a database restore and cannot undo a provider operation. Development setup never provisions live provider authority.
+For production, build a reviewed profile-specific artifact with the production identity resolver and verify the protected target. Preserve recovery for D1, keys, bindings, Access, and provider state independently. [Offline release workflow](release.md) and [hosting gates](hosting.md)

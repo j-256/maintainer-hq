@@ -22,6 +22,13 @@ Every operator capability requires bounded MCP parity in the same logical change
 
 Provider APIs belong to their own projects. Their CLI and web management paths must use the same configuration authority. Do not let deployment or a stale local file silently overwrite online edits.
 
+## Documentation
+
+- Start each operator guide with the task, who can do it, and the first action. Use the labels a reader will see in HQ and tell them how to recognize success.
+- Use numbered steps for actions and tables for choices. Put permissions, consequences, and recovery beside the step where they change the reader's decision.
+- When a feature changes, revise the existing instructions and cut superseded explanations. Give command contracts, deployment details, and capacity limits one reference home. Link to it from the task guide.
+- Keep the README short. Preserve published guide paths and section links when moving material. Follow the [documentation maintenance guide](docs/documentation.md) to check the built site.
+
 ## Verification
 
 Use the repository's focused tests while developing and its complete check command before integration. Browser-visible changes require agent-browser verification at desktop and mobile sizes, keyboard navigation, and both themes. Exercise authorization, workspace isolation, freshness, concurrent edits, duplicate requests, failures, and recovery.

@@ -5,17 +5,11 @@ description: Find the shared command contract and choose safe browser, CLI, or M
 
 # Commands and MCP
 
-The browser, CLI, HTTP API, and MCP adapters call the same workspace-scoped service. They share validation, permissions, revisions, review fingerprints, and recovery semantics. There is no arbitrary remote shell, SQL endpoint, or caller-selected provider URL.
-
-## GitHub App operations
-
-The `github_apps_list`, `github_app_registration_*`, `github_app_manifest_*`, `github_app_installations_list`, `github_app_repositories_list`, `github_app_connection_*` and `github_app_grant_*` command families expose bounded metadata through the shared API, CLI and MCP. Use schema discovery for the exact command and inputs. Deployment setup requires a verified human setup permit plus live administrative workspace ownership; a workspace owner accepts its own offered grant independently. Automation credentials cannot become deployment setup operators.
-
-Private signing material uses the dedicated browser file input, CLI `github-app-input` command or local stdio MCP private-file adapter. It never belongs in an ordinary command or MCP argument. See [registration, protected import and recovery](github-apps.md) before submitting private input. Saved metadata review links reopen the same review and never reapply it automatically. Use `github_app_connection_request_finish` to explicitly link an accepted grant or cancel a pending access request, and use the request list's cursor to page pending work or retained history.
+Use `list` to find a command, `schema` to inspect its inputs, and `call` to run it. The browser, CLI, HTTP API, and MCP enforce the same workspace permissions, revisions, validation, and review rules.
 
 ## Discover exact inputs
 
-From the repository with locked dependencies installed:
+With the locked dependencies installed, run these commands from the checkout.
 
 ```bash
 npm run cli -- list
@@ -23,34 +17,11 @@ npm run cli -- schema project_get
 npm run cli -- schema activity_add
 ```
 
-Discovery works without a running dashboard. The schema command is authoritative for exact names, required fields, bounds, and enums. These guides explain workflows rather than duplicating evolving JSON schemas.
-
-| Task | Contract guide |
-| --- | --- |
-| Actionable attention and bounded operational previews | [Overview](overview.md) |
-| Projects and resource context | [Projects](projects.md) |
-| Reviewed project suggestions, grouping and priorities | [Organize repositories](projects.md#organize-repositories-together) |
-| Move a project between workspaces | [Transfers](project-transfers.md) |
-| Repository metadata and related resources | [Repositories](repositories.md) |
-| Check and retain evidence for a repository's linked operational resources | [Operational coverage](repositories.md#shared-commands-and-bounds), `repository_coverage` |
-| Read retained operational coverage and progress without contacting providers | [Saved operational coverage](repositories.md#shared-commands-and-bounds), `repository_coverage_get` |
-| Discover repositories and reconcile reviewed enrollment changes | [Fleet enrollment](fleet-enrollment.md) |
-| Reviewed expectation presets, exceptions and bulk changes | [Bulk expectations](repositories.md#set-expectations-across-repositories) |
-| Expectation resolution and recorded review outcomes | [Resolve an expectation](repositories.md#resolve-an-expectation) |
-| Goal and progress reports | [Activity](activity.md) |
-| Saved repository coverage and latest collection results | [GitHub coverage](github.md) |
-| Read-only GitHub collection | [GitHub evidence](github-evidence.md) |
-| Inspect configured collection and repository-write credential coverage without credential values or provider calls | [Credential coverage](dependencies.md#inspect-repository-credential-coverage), `repository_credential_coverage` |
-| Compare and edit Dependabot schedules through reviewed repository PRs | [Dependabot schedules](dependencies.md#dependabot-schedules) |
-| Override lifecycle, PR-head inspections, reviewed maintenance PRs and recovery | [Dependency maintenance](dependencies.md) |
-| Local observations | [Publishing](publishing.md) |
-| Invites, roles, and first-owner setup | [Access](access.md) |
-| Hookrelay, Endpoint Monitor, and secret operations | [Hooks](hooks.md), [Monitoring](monitoring.md), [Secrets](secrets.md) |
-| Create a manual receiver and privately hand credentials to an external administrator | [GitHub webhook handoff](github-handoff.md), `hooks_handoff_*`; local file adapters `hooks_handoff_adopt_file` and `hooks_handoff_export_file` |
+Discovery works offline. The schema gives exact names, required fields, bounds, and allowed values.
 
 ## Call one command
 
-Prepare a JSON file matching the inspected schema. For example, `project_get` requires `workspaceId` and `projectId`. Use the real identifiers from your authorized workspace, not names or guessed IDs.
+Create `request.json` with the real `workspaceId` and `projectId` from your authorized workspace. Set `HQ_URL` to the HTTPS workspace origin and select one credential mode in protected configuration. For human sign-in, use `HQ_ACCESS_TOKEN`. For unattended use, load `HQ_TOKEN` and, at a Cloudflare-protected origin, the `HQ_ACCESS_CLIENT_ID` and `HQ_ACCESS_CLIENT_SECRET` pair. [Hosted transport](automation.md#hosted-transport)
 
 ```bash
 npm run cli -- call project_get --input request.json
@@ -58,23 +29,15 @@ npm run cli -- call project_get --input request.json
 
 Use `--input -` to read command metadata from stdin. Secret values are not ordinary command inputs. [Secrets](secrets.md) documents its dedicated private-input boundary.
 
-Configure `HQ_URL` and one deliberate credential mode through protected environment configuration:
-
-- **Human sign-in** uses `HQ_ACCESS_TOKEN`, your short-lived Cloudflare sign-in session. HQ checks your live workspace role.
-- **Unattended automation** uses `HQ_TOKEN`, your HQ credential. For a Cloudflare-protected workspace, also set the Cloudflare service token pair `HQ_ACCESS_CLIENT_ID` and `HQ_ACCESS_CLIENT_SECRET`.
-- **Local development** uses an explicit loopback URL and `--dev`, which suppresses credential variables.
-
-The Cloudflare service token lets an unattended client reach HQ. The HQ token controls what the client can do. The client rejects mixed modes, insecure remote transport, and credential-bearing redirects. See [automation access](automation.md#hosted-transport).
-
 ## MCP transports
 
-The hosted MCP endpoint is `/mcp` on your protected application origin. A stdio adapter is available from the checkout. Invoke the executable directly so package-manager banners do not enter the protocol:
+Use `/mcp` on your protected application origin for hosted MCP. For stdio, run the executable directly from the checkout to keep package-manager output out of the protocol stream.
 
 ```bash
 npx tsx cli/mcp.ts
 ```
 
-For the isolated development server:
+For isolated development, use an explicit loopback URL with `--dev` to suppress credential variables.
 
 ```bash
 npx tsx cli/mcp.ts --url http://127.0.0.1:5178 --dev
@@ -84,4 +47,20 @@ Tool discovery exposes the shared bounded commands and their input schemas. A to
 
 ## Retries and reviews
 
-Retain the original ID and exact content after an ambiguous submission. Do not generate a new review, report, or refresh ID just to retry the same operation. A changed input needs a new intentional operation. Consequential actions require a matching actor, authority, revisions, fingerprint, and unexpired review. Inspect existing receipts before requesting recovery or replay.
+After an interrupted submission, inspect its receipt or saved revision. Retry with the original ID and identical inputs. A changed input requires a new operation. Consequential actions bind the actor, authority, revisions, fingerprint, and expiry to the reviewed inputs.
+
+## GitHub App operations
+
+The `github_apps_list`, `github_app_registration_*`, `github_app_manifest_*`, `github_app_installations_list`, `github_app_repositories_list`, `github_app_connection_*` and `github_app_grant_*` command families expose bounded metadata through the shared API, CLI and MCP. Use schema discovery for the exact command and inputs. Deployment setup requires a verified human setup permit plus live administrative workspace ownership; a workspace owner accepts its own offered grant independently. Automation credentials cannot become deployment setup operators.
+
+Private signing material uses the dedicated browser file input, CLI `github-app-input` command or local stdio MCP private-file adapter. It never belongs in an ordinary command or MCP argument. See [registration, protected import and recovery](github-apps.md) before submitting private input. Saved metadata review links reopen the same review and never reapply it automatically. Use `github_app_connection_request_finish` to explicitly link an accepted grant or cancel a pending access request, and use the request list's cursor to page pending work or retained history.
+
+## Command guides
+
+| Task | Contract |
+| --- | --- |
+| Check linked resources or read saved operational coverage | `repository_coverage` starts the check. `repository_coverage_get` reads retained evidence and progress. [Repository operations](repositories.md#shared-commands-and-bounds) |
+| Review repository enrollment or group projects | [Fleet enrollment](fleet-enrollment.md), [project grouping](projects.md#organize-repositories-together), and [workspace transfers](project-transfers.md) |
+| Inspect credentials or review maintenance PRs | `repository_credential_coverage` inspects grants without a provider call. [Credential coverage](dependencies.md#inspect-repository-credential-coverage) and [Dependabot schedules](dependencies.md#dependabot-schedules) |
+| Submit local observations or agent reports | [Local publishers](publishing.md) and [Activity](activity.md) |
+| Configure a receiver and hand off credentials | `hooks_handoff_*` covers the reviewed workflow. Use `hooks_handoff_adopt_file` and `hooks_handoff_export_file` for private local files. [GitHub webhook handoff](github-handoff.md) |

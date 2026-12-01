@@ -1,48 +1,36 @@
 ---
 title: Troubleshooting
-description: Turn incomplete evidence, stale goals, login interruptions, and uncertain receipts into useful next steps.
+description: Find the next step when results are missing, access expires, or a change is interrupted.
 ---
 
 # Troubleshooting
 
-An interrupted response is not evidence that a write failed. A metadata save can commit before its response is read, and a provider action can be accepted before HQ receives its receipt. Inspect saved state or the same operation receipt before repeating a write. Keep stable request identifiers for exact retries and retain drafts until the outcome is known. Malformed response bodies are replaced with safe recovery guidance rather than raw parser messages.
-
-Start with the exact workspace, source or resource, observation time, and saved receipt. Preserve an error's support reference. Do not paste secret values, tokens, raw provider responses, or database exports into Activity or a support message.
+Start with the workspace, affected resource, and observation time. If a write was interrupted, keep your draft and open the saved record or operation receipt before retrying.
 
 ## GitHub refresh completed with incomplete evidence
 
-The job finished, but some requested evidence could not be collected. That is different from a Worker crash, and it is not a clean security result.
-
-Open **Settings**, find the GitHub source, then open **Refresh history** and inspect the affected repository results. Look for the category and reason: repository access, permission or feature availability, timeout, rate cooldown, pagination, or a request bound. Use [GitHub evidence](github-evidence.md) and [diagnostics](diagnostics.md) to interpret those outcomes.
-
-The generic Activity completion message does not name every missing category. Repeated similar messages need not mean the scheduler failed repeatedly; separate changes can produce the same summary. Do not grant broader credentials or suppress required evidence simply to clear the warning.
+Open **Settings > GitHub evidence > Refresh history**. Find the affected repository and read the reason beside the missing category. Access, feature availability, timeouts, rate limits, and pagination each need a different response. A finished job can still have missing results. [Interpret GitHub coverage](github.md#interpret-coverage).
 
 ## Awaiting goal sync
 
-HQ has not received a fresh confirmation from the goal's source. This is a reporting-freshness warning, not proof that work is blocked. Refreshing your browser cannot make an agent active.
-
-The reporter should read its actual source goal, send its verbatim objective and real status using the original identities, and add separate progress reports at meaningful milestones. Paused and cleared source states must not be relabeled as executing. [Activity](activity.md) describes the complete lifecycle.
+The reporter must check the original goal and send its current objective and status under the same identities. A browser refresh cannot confirm what the agent is doing. [Activity](activity.md).
 
 ## Live connection, stale provider evidence
 
-A connected WebSocket proves only that the dashboard's update transport is connected. GitHub collection and provider checks have their own eligibility, run status, and evidence times. Inspect the source receipt or Monitoring run evidence. An empty incident list cannot substitute for a fresh successful check or a scheduler heartbeat.
+Check the collection receipt or monitoring run time. The dashboard's live indicator reports its connection to HQ. GitHub and monitoring collect evidence on their own schedules. [Monitoring evidence](monitoring.md#evidence-and-freshness).
 
 ## A control is disabled
 
-Read the explanation beside the control. You may lack an HQ role, the connection may be disabled, a credential may be missing or expired, or an adapter may not be implemented. [Integration availability](integrations.md) separates these cases. A project association and a Maintained classification never grant provider administration.
-
-For a workspace transfer, both workspaces must already exist and you must be an Owner in each. Resolve every dependency in the preview before review. Credentials, provider resources, and earlier history are not silently carried across that access boundary.
+Read the explanation beside it. Check your workspace role, connection status, credential expiry, and whether the provider supports that action. For a [project transfer](project-transfers.md), check ownership in both workspaces and resolve the dependencies in the preview. [Integration availability](integrations.md).
 
 ## Sign-in expired or a save conflicted
 
-Keep the open draft. If prompted, sign in in another tab, return, and retry the same intended save. A revision conflict means someone or something changed the saved record. Load and inspect that revision deliberately before replacing your draft; do not submit a guessed newer revision.
+Keep your draft open. For expired sign-in, authenticate in another tab, then return. For a revision conflict, load the changed record and compare it with your draft before saving.
 
 ## A provider operation was interrupted
 
-Open the same review URL or receipt. An interrupted response can hide an accepted upstream write. Do not create another operation merely because the browser timed out.
-
-Receipts distinguish not sent, accepted, rejected, and indeterminate outcomes. Reconciliation observes provider state without replaying the write; later presence or absence does not turn uncertain acceptance into certainty. Follow the operation's [Hooks](hooks.md), [Monitoring](monitoring.md), or [Secrets](secrets.md) recovery guide.
+Open the **same review or receipt**. The provider may have accepted a request even if the browser timed out. Follow the recovery action for its recorded outcome. Reconciliation reads provider state without repeating the write. [Hooks](hooks.md), [Monitoring](monitoring.md), and [Secrets](secrets.md).
 
 ## Something still looks wrong
 
-Use the recorded support reference and relevant timestamps to correlate [safe application logs](diagnostics.md). Platform sampling and retention can omit events, so missing log rows are not proof that nothing happened. Keep the durable operation receipt, authority checks, and provider evidence in the investigation.
+Give the operator the support reference, receipt, and timestamp so they can find [corresponding logs](diagnostics.md#find-the-corresponding-logs). Keep tokens, secret values, raw provider responses, and database exports out of support messages. Sampled logs may omit an event.

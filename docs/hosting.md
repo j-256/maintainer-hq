@@ -5,9 +5,9 @@ description: Prepare a protected online deployment with explicit identity and re
 
 # Hosting and security gate
 
-Maintainer HQ is designed to run online without an operator's computer. The production application owns its database and scheduled GitHub collection; local machines only send observations and agent updates. Development runs the same application with a separate loopback-only identity adapter. This document defines the preparation and acceptance gates for a hosted deployment, not permission to deploy.
+For an existing installation, use `npm run deploy` for HQ and `npm run docs:deploy` for its public documentation. Use this guide when provisioning a new installation or changing its identity, ingress, or resource ownership. [Deploy an existing installation](release.md#deploy-an-existing-installation)
 
-The application foundation, read-only GitHub workflow, verified identity resolver, deliberate first-owner setup, membership controls, fixed-profile automation credentials, shared machine Access transport, portable release artifacts, and reviewed one-time metadata import are implemented. The [import and recovery contract](import.md) separates metadata onboarding from complete private database restoration. A selected production import and an approved protected deployment rehearsal remain release prerequisites. The [Hooks integration](hooks.md) adds scoped provider metadata and reviewed retry operations with private service bindings. [Monitoring](monitoring.md) adds Endpoint Monitor configuration, bounded run/check evidence, incident triage, and reviewed recovery through its own private binding. [Repository workspaces](repositories.md) connect shared resources without taking ownership of their provider state. The [Secrets workspace](secrets.md) adds provider-neutral inventory and separately reviewed supplied-value operations with a dedicated input boundary. Provider integrations do not have to be provisioned before the Activity and repository workflows can be dogfooded online.
+The hosted application owns the database and scheduled GitHub collection. Local clients submit observations and reports. You can bring Activity and repository metadata online before configuring providers. Select the metadata to import and rehearse recovery and access on the protected deployment before cutover. [Metadata import and recovery](import.md)
 
 ## What needs protection
 
@@ -25,9 +25,7 @@ The application foundation, read-only GitHub workflow, verified identity resolve
 | Secret distribution and scope changes | Separately reviewed secret operation | Dedicated value-input boundary, exact destinations, verification limits, no values in ordinary state or logs |
 | Provider authentication credentials | Workspace Owner and exact reviewed scope | Dedicated private input, authenticated ciphertext in private D1, independent deployment keyring, revision-bound rotation and local retirement |
 
-There is no remote-shell capability. An authenticated hosted operation means running a defined application function against its owned state or an explicitly supported provider API. It does not mean executing commands on the operator's machine. Cloud-backed observations continue independently; offline local publishers simply become stale.
-
-Repository names, operational notes, and security findings can be sensitive even though they are not credentials. Keep them behind membership checks and out of static assets, telemetry payloads, and public examples. Treat D1 backups as private operator data, including encrypted UI-managed provider credentials. Keep raw provider tokens, machine token values, and the independently recoverable deployment keyring out of public artifacts and ordinary application state. The [provider credential custody contract](secrets.md#encrypted-provider-credential-custody) describes setup, rotation, retirement, and restore hazards.
+Hosted actions call defined application functions or supported provider APIs. Offline publisher observations age according to their source policy. Workspace inventory, security findings, and notes belong behind membership checks. Keep them out of static assets, telemetry, and public examples. Treat D1 exports as private, and recover the deployment keyring independently of encrypted provider credentials. [Credential custody and recovery](secrets.md#encrypted-provider-credential-custody)
 
 ## Ingress and identity
 
@@ -39,23 +37,15 @@ The application uses the signed `Cf-Access-Jwt-Assertion` contract, not an assum
 
 ### Machine clients
 
-The recommended initial Access deployment uses a dedicated Service Auth credential to pass the outer ingress policy, plus a separate HQ bearer credential to authorize the exact workspace actions. These are different authorities: the Access credential must not grant an HQ role, and the HQ credential does not bypass Access. An Access service identity alone has no human subject and must not become an implicit owner.
+Configure a dedicated Access Service Auth policy for unattended clients. Access checks `CF-Access-Client-Id` and `CF-Access-Client-Secret` at ingress. HQ checks the separate `Authorization: Bearer ...` credential against the workspace and requested action. An Access service identity alone has no HQ role.
 
-Use the separate `CF-Access-Client-Id` and `CF-Access-Client-Secret` headers for ingress; reserve `Authorization: Bearer ...` for the HQ token. Read values from protected client configuration, never ordinary command arguments, URLs, source files, or browser storage. The CLI and stdio MCP adapter share this transport through the paired `HQ_ACCESS_CLIENT_ID` and `HQ_ACCESS_CLIENT_SECRET` environment variables. They preserve HTTPS-only transport, exact-origin scoping, redirect rejection, and development-mode credential suppression. The provider contract is documented under [Access service tokens](https://developers.cloudflare.com/cloudflare-one/access-controls/service-credentials/service-tokens/). An isolated transport fixture is not verification of a deployed Service Auth policy.
-
-Do not add a blanket Access bypass to make a client work. A future application-only API ingress is a separate design choice requiring its own browser-cookie/JWT behavior, abuse controls, and verification. It is not a reason to require a local server.
+The CLI and stdio MCP read `HQ_ACCESS_CLIENT_ID`, `HQ_ACCESS_CLIENT_SECRET`, and the HQ credential from protected configuration. They enforce HTTPS, exact-origin scoping, and redirect rejection, and suppress credentials in development mode. Verify the deployed Service Auth policy without a blanket bypass. [Hosted client setup](automation.md#hosted-transport) and [Cloudflare Access service tokens](https://developers.cloudflare.com/cloudflare-one/access-controls/service-credentials/service-tokens/)
 
 ## First owner and automation enrollment
 
-Bootstrap is a deliberate deployment operation against a new, explicitly selected database. It must bind a chosen workspace to an independently verified Access subject, show the proposed owner, reject a nonempty or conflicting target, and record the action atomically. Never grant ownership to the first visitor, trust a caller-supplied email, ship a development identity, or leave an unauthenticated seed endpoint available. Recovery after membership loss is an explicit administrative operation, not a reusable bootstrap bypass.
-
-The implemented setup permit, owner-only invitation and membership controls, human-session CLI/MCP transport, and recovery boundaries are documented in [identity and workspace access](access.md). Local signed-JWT and concurrency tests do not substitute for verifying the intended account through an approved protected deployment.
-
-After bootstrap, manage membership and automation credentials through structured owner controls and equivalent bounded API, CLI, and MCP commands. Protect the last owner's access. Issue expiring, revocable machine credentials with a stable identity and explicit scopes; store only digests. Handle an interrupted one-time value response by inspection and revocation, not speculative repeated issuance.
-
-The publisher workflow does not grant goal-writing authority. The implemented Reporter profile grants only `goals:write` and `activity:write`, binds a stable reporter ID, and does not grant workspace reads or metadata edits. Reader grants only `read`. Owner controls issue and revoke these profiles through expiring exact reviews; see [automation access](automation.md). The agent must copy the active goal's exact objective and source timestamps into `goal_sync`, retain its IDs when retrying, and report transitions and periodic confirmations. Dashboard polling does not establish that an agent is still working. Keep stale reports and completed goal history visible.
-
-For routine updates to an established installation, use the [deployment wrapper](release.md#deploy-an-existing-installation): `npm run deploy` for the application and `npm run docs:deploy` for documentation. Initial provisioning and changes to identity, ingress, or resource ownership still follow the gates below.
+1. Select the new, empty database and workspace explicitly. Independently verify the intended owner's Access subject and inspect the proposed owner. Bootstrap rejects conflicts and records the assignment atomically. Verify the real account on the protected deployment. [First-owner setup and recovery](access.md)
+2. Protect the last owner's access. Manage membership with the owner controls. Membership loss requires a deliberate administrative recovery. Never leave a public seed endpoint or grant ownership to a first visitor.
+3. Issue credentials for the required work. Reader can read. Reporter can publish Activity and synchronize goals for one stable Reporter ID. A local publisher can submit observations for its enrolled source. Inspect and revoke an issuance whose one-time value was lost before replacing it. [Automation](automation.md) and [local publisher enrollment](publishing.md)
 
 ## Deployment prerequisites
 
@@ -69,9 +59,7 @@ Before requesting a production cutover, complete and verify these gates:
 6. **Recovery rehearsal:** restore an export into isolated storage, verify schema and foreign keys, and recover the journal. Distinguish a local SQL restoration from a remote D1 restore. Preserve provider credential recovery separately.
 7. **Product verification:** run complete code and browser checks, inspect mobile and both themes, verify exact goal text, permissions, conflicts, stale sources, interrupted work, and the absence of fabricated health. Review bundle-size warnings as performance work, not failed functional tests.
 
-The Vite build emits a generated Wrangler configuration and deployment redirect file. A source configuration with placeholder D1 identity remains a placeholder in that output. Do not hand-edit generated artifacts or assume an unrelated command-line profile will rebuild them. The reviewed profile must participate in the build and be validated again before deployment.
-
-The implemented [offline release workflow](release.md) builds an explicit candidate profile, rejects unexpected generated targets and bindings, and packages only portable deployment files with separately verifiable digests. It never attaches a hostname or authorizes deployment. A built-package browser test exercises the production entrypoint, isolated D1, and static/API security headers without contacting a production provider.
+Build with the reviewed production profile and inspect the generated Worker, assets, and portable configuration. Vite carries source placeholders into its output. The packaged runtime test exercises the production entrypoint, isolated D1, and static/API headers locally. [Offline release workflow](release.md)
 
 Do not rely on an interactive Wrangler conflict prompt as the authorization boundary. Its noninteractive custom-domain path can request replacement of an existing origin and DNS record. Keep a fresh, exact hostname-owner precondition and a separately approved cutover action outside an ordinary candidate build or upload.
 

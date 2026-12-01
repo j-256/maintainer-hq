@@ -1,23 +1,23 @@
 ---
 title: Date and time preferences
-description: Choose date patterns, a 24-hour clock, and local, UTC, or named time zones.
+description: Display dates and times in your preferred format and time zone across workspaces.
 ---
 
 # Date and time preferences
 
-Open Settings > Date and time. Choose a date format, a 24-hour or 12-hour clock, and Local, UTC, or a named IANA time zone. The preview uses the draft choices; Save applies them throughout the dashboard. Cancel and navigation protect unsaved edits. Failed saves preserve the draft, and revision conflicts require loading and reviewing saved preferences before retrying.
+Open **Settings > Date and time**, choose a date format, clock, and time zone, then check the preview and select **Save**. Your choices follow your account across devices and workspaces.
 
-Local follows the browser's detected zone on each device. A named zone follows that zone's daylight-saving rules; UTC never shifts. The local label shows the detected zone so an automation browser or device with an unexpected zone is visible. Local is stored as a mode, not converted to a fixed zone when saved. Accounts without a saved record use `yyyy-MM-dd`, a 24-hour clock, and Local.
+| Time zone | What you'll see |
+| --- | --- |
+| Local (default) | Each device's detected zone. Check the label if a time looks wrong. |
+| UTC | A fixed reference across locations and seasons. |
+| Named zone | Times in that location, including daylight-saving changes. |
 
-The supported date patterns are `yyyy-MM-dd`, `MM/dd/yyyy`, `dd/MM/yyyy`, `dd.MM.yyyy`, and `MMM d, yyyy`. The clock uses `00:00` at midnight in 24-hour mode and AM/PM in 12-hour mode. Numeric dates use Gregorian years and Latin digits; named months use English abbreviations. Browser-native calendar input controls retain their device presentation, while saved calendar-only review dates use the chosen date pattern without shifting the underlying day.
-
-Typed timestamps in Activity, goals, repository evidence, sources, refresh history, credentials, invitations, import reviews, and connection notices share the same formatter. Journal prose is historical text and is not rewritten. Activity and goal timestamp tooltips retain the named zone and exact UTC ISO instant, so repeated local times at a daylight-saving boundary can be distinguished. Stored timestamps, freshness calculations, collection schedules, expiration, and API timestamp fields remain unchanged.
+The default format is `yyyy-MM-dd` with a 24-hour clock. Changing the display leaves schedules, expiry times, and calendar-only due dates intact. For an ambiguous time around a clock change, the Activity timestamp tooltip shows the exact UTC instant.
 
 ## Account scope and shared commands
 
-Preferences belong to the authenticated stable subject, not a workspace, browser storage, or a caller-selected user ID. They follow the account across its workspaces and devices. Another user's preferences cannot be read or changed through these commands. Owners, operators, and viewers may save their own display preferences; this does not grant workspace-edit or provider-operation authority. Fixed Reader, Reporter, and publisher credentials do not receive `preferences:write`.
-
-The shared `preferences_get` and `preferences_update` commands require an explicit authorized workspace. Updates require both `read` and `preferences:write`, the last saved `revision`, and the complete preference object. Inputs reject unknown fields and unsupported formats or zones. Read the command schemas through CLI or MCP discovery; browser, CLI, and both MCP transports use the same service and optimistic-revision check.
+Any workspace member can change their own preferences. Use `preferences_get` to read them and `preferences_update` to send the complete preference object with its saved revision. Both require an authorized workspace. Updates need `read` and `preferences:write`. [Inspect command inputs](commands.md).
 
 ```json
 {
@@ -31,10 +31,8 @@ The shared `preferences_get` and `preferences_update` commands require an explic
 }
 ```
 
-Revision zero creates a record only if one does not exist. Competing saves cannot silently overwrite each other. If a response is lost, read saved preferences and compare them with the intended choices before retrying with a fresh revision. The write boundary rechecks live membership and any credential's ownership, scope, revocation, and expiry. Personal preference changes do not generate shared workspace Activity.
+Revision zero creates the record. If a save conflicts or the response is lost, read the saved choices before retrying. Your draft remains available after a failed save.
 
 ## Storage and recovery
 
-Apply the additive user-preferences migration before deploying code that reads it. Preferences are stored in D1's `user_preferences` table with subject, JSON settings, revision, and update time. Include that table in normal private database backups. A rollback to older application code can leave the table intact; do not delete preference records, reset revisions, or move them to another subject implicitly. An identity-recovery procedure must explicitly decide whether to transfer preferences along with the verified account's access.
-
-Session reads include the account's preference record, adding one indexed D1 read without a separate polling request. Saving uses bounded authorization reads and one conditional write; formatting occurs in the browser. Preferences do not create background jobs, external subrequests, additional application success logs, or a new scheduled workload. This does not establish Free-plan compatibility for the whole application; see the existing [capacity and logging record](diagnostics.md#cloudflare-free-plan-compatibility).
+Apply the preferences migration before deployment. Include D1's `user_preferences` in backups and retain its records and revisions through application rollbacks. When recovering an identity, explicitly decide whether to transfer its preferences. Session loading adds one indexed read. Formatting happens on the client. [Capacity and logging](cloudflare-capacity.md#cloudflare-free-plan-compatibility).

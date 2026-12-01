@@ -14,7 +14,9 @@ Capture failures report the stage, elapsed time, browser exceptions, console err
 
 Run `npm run test:cover` after installing Chromium to verify successful capture and failure reporting against synthetic browser fixtures. CI runs these checks before generating the cover.
 
-CI regenerates this image from source during verification and uploads it for review. On `main`, a changed cover opens a pull request with automatic merging after the repository's required checks pass. The publisher validates the bot author, source revision, branch, and image-only diff before authorizing the normal pull request workflows to run. These checks satisfy branch protection; manually dispatched workflows do not. Pull request builds never publish another cover update, and superseded builds leave publication to the newer source commit.
+CI regenerates the cover and uploads it for review. On `main`, a changed image opens an auto-merge PR. The publisher checks the bot author, source revision, branch, and image-only diff before starting the normal PR workflows. Auto-merge waits for the required checks.
+
+Manually dispatched workflows cannot satisfy those checks. PR builds do not publish cover updates. A superseded build leaves publication to the newer source commit.
 
 In repository settings, enable **Allow auto-merge** and **Allow GitHub Actions to create and approve pull requests**. The workflow only creates pull requests; it does not approve reviews or bypass branch protection. Its write permissions are confined to the publication job. Scheduled and manual workflow runs can refresh the image without an application change.
 
