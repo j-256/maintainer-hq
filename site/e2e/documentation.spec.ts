@@ -43,6 +43,32 @@ for (const viewport of VIEWPORTS) {
   }
 }
 
+for (const width of [320, 390, 1440]) {
+  test("capacity table keeps words intact at " + width + "px", async ({ page }) => {
+    await page.setViewportSize({ width, height: 850 });
+    await page.goto("/cloudflare-capacity/");
+    await page.evaluate(() => document.fonts.ready);
+    const table = page.getByRole("table").first();
+    await expect(table.getByRole("columnheader", { name: "Free", exact: true })).toBeVisible();
+    const splitWords = await table.locator("th, td").evaluateAll((cells) => {
+      const split: string[] = [];
+      const range = document.createRange();
+      for (const cell of cells) {
+        const walker = document.createTreeWalker(cell, NodeFilter.SHOW_TEXT);
+        for (let node = walker.nextNode(); node; node = walker.nextNode()) {
+          for (const word of (node.textContent ?? "").matchAll(/[a-z0-9]+/gi)) {
+            range.setStart(node, word.index);
+            range.setEnd(node, word.index + word[0].length);
+            if (range.getClientRects().length > 1) split.push(word[0]);
+          }
+        }
+      }
+      return split;
+    });
+    expect(splitWords).toEqual([]);
+  });
+}
+
 test("search is local, keyboard accessible, addressable, and clear when empty", async ({ page }) => {
   const errors: string[] = [];
   page.on("console", (message) => {

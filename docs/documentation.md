@@ -5,11 +5,11 @@ description: Keep task guides, source contracts, static search, and safe publica
 
 # Documentation maintenance
 
-The Markdown files under `docs/` are the canonical authored guides. The static site reads them directly; the README is an entry point, not a second copy of the product manual. Update task instructions and capability claims with the feature they describe, including recovery and resource costs.
+Edit the canonical Markdown guide under `docs/` when the operator workflow changes. The public site renders these files directly. Use the README to direct readers to their first task.
 
 ## Build and preview
 
-From a checkout with application dependencies installed:
+Use Node.js 22.22.0 or newer for the site. The application alone supports Node.js 22.18.0 or newer. From a checkout with the application dependencies installed, install the site's locked dependencies and run its checks.
 
 ```bash
 npm --prefix site ci
@@ -18,41 +18,44 @@ npm run docs:test:browser
 npm run docs:dev
 ```
 
-The site has a separate lockfile for its build-time Astro, Starlight, and font dependencies. Use the production output for search and deployment checks: development preview is not evidence that the generated search index or production security policy works.
+Use the production output to verify Pagefind search and the production security policy. Use the dev server for editing.
 
 ## Add or revise a guide
 
-Keep a meaningful `title` and `description` in Markdown frontmatter. Include a first-level heading for source readers; the site removes that duplicate at render time. Use ordinary relative Markdown links such as `projects.md#recovery`, which the renderer maps to published routes. The generated link check must resolve both the page and fragment. The synthetic metadata import example is explicitly published; other repository files are not automatically copied into the site.
-
-Place the page in the appropriate sidebar group in `site/astro.config.mjs`. Lead with the operator's task, prerequisites, and expected outcome; place command and recovery details below that. Distinguish an implemented adapter from a configured connection and a requested feature. Never describe a planned provider write or reusable vault as available.
-
-Use one paragraph per source line, plain punctuation, meaningful link labels, and the shared readable type scale. Check wide tables, code, keyboard focus, mobile menus, search results, both themes, empty results, and the 404 page. Public search must never query the application's protected state.
+1. Give each guide one operator outcome. Start with what the reader needs, what to do, and how to confirm success. Put recovery beside the step that can fail. Move implementation contracts, capacity measurements, and detailed schemas into linked reference material.
+2. Choose a descriptive frontmatter `title` and `description`, and keep one first-level heading for source readers. Add the guide to the appropriate sidebar group in `site/astro.config.mjs`. Keep existing page URLs and linked fragments working when moving or renaming material. Use relative Markdown links such as `projects.md#recovery`.
+3. Distinguish configured connections and observed results from supported and planned capabilities. Use one paragraph per source line, plain punctuation, descriptive link labels, and the shared type scale. Only explicitly published repository assets such as the synthetic import example are available on the site.
+4. Test links including fragments, code and tables at mobile widths, keyboard navigation, both themes, search and empty results, and the 404 page. Search only the public static index.
 
 ## Public deployment boundary
 
-The canonical docs hostname is `docs.hq.lasers.app`; `hq.lasers.app` temporarily redirects to it with HTTP 307 while retaining path and query. The operational dashboard remains independently protected at `repos.j-256.dev`. The related implementation's documentation is a different deployment and must not be overwritten.
+The docs site serves `docs.hq.lasers.app`. The product hostname `hq.lasers.app` uses a path- and query-preserving HTTP 307 redirect to it. The protected application at `repos.j-256.dev` is a separate deployment.
 
-`site/wrangler.jsonc` packages static assets only for the `hq-docs` deployment and its exact docs Custom Domain. It declares no executable Worker, provider or database binding, cron schedule, runtime credential, public command endpoint, workers.dev ingress, or preview URL. Hostname attachment and the product redirect require exact live ownership checks and the deployment operator's approved routing workflow. A build or ordinary upload does not authorize replacing an existing origin.
-
-For an authorized publication, configure the shared installation profile path once as described in the [deployment guide](release.md#deploy-an-existing-installation), install both locked dependency sets and Playwright's Chromium, and run from the checkout:
+For approved publication, configure the saved installation profile, install both locked dependency sets and Playwright's Chromium, and use the wrapper from the checkout. [Deployment prerequisites](release.md#deploy-an-existing-installation)
 
 ```sh
 npm run docs:deploy -- --dry-run
+```
+
+The dry run typechecks, builds, and browser-tests on an isolated port. It checks the artifact against Free-plan file limits, seals a private copy, and prepares the Wrangler upload locally. After approval to publish to the configured account, run the live command.
+
+```sh
 npm run docs:deploy
 ```
 
-`npm run docs:deploy` runs the site typecheck, production build, site tests, and documentation browser checks on an isolated local port. It verifies the static inventory and Free-plan file limits, copies and seals the generated assets into private recovery storage, and prepares the upload with the installed Wrangler. The local-only dry run stops there. Live deployment requires `CLOUDFLARE_API_TOKEN` and the saved profile's account; it checks that the existing docs hostname belongs to the expected Worker, that alternate ingress is disabled, and that the Worker has no unexpected runtime bindings. It records the preceding deployment, uploads with a unique version tag, verifies the serving version, and checks the public homepage, release guide, missing-page behavior, search asset, and security headers. Documentation requires no database migration or HQ smoke credential.
-
-The wrapper derives the target from `site/wrangler.jsonc` but removes routes from its portable upload configuration. It requires existing hostname ownership and does not attach or replace a Custom Domain. It does not configure the product redirect or zone injection policy. Keep those exact-host rules in the deployment's routing inventory and verify them separately. Do not apply a broad zone-wide analytics or redirect change for this site. The low-level command `npx wrangler deploy --config site/wrangler.jsonc` remains available, but bypasses the wrapper's checks and can attach the declared hostname; prefer the wrapper for ordinary publication. See the [deployment guide](release.md#deploy-an-existing-installation) for private receipts, artifact retention, locks, and handling interrupted uploads.
-
-Inspect the artifact and browser policy before publication. The build checks the final rendered scripts, replaces the page-specific script hashes, and puts the policy before executable content. This covers documentation helpers that are not registered in Astro's initial hash list. WebAssembly is allowed for local search without enabling JavaScript string evaluation. The edge headers add framing, referrer, and content-type protections. Do not inject third-party analytics or fonts. Verify the actual host's certificate, redirects, headers, search, links, and 404 behavior after deployment. Preserve the previous static artifact and exact routing state for corrective rollback; docs recovery does not involve application data.
+| Stage | Verify |
+| --- | --- |
+| Before upload | Supply `CLOUDFLARE_API_TOKEN`. The wrapper verifies the existing docs hostname belongs to the expected `hq-docs` Worker, alternate ingress is disabled, and there are no unexpected bindings. Its portable configuration strips routes from `site/wrangler.jsonc`. The low-level `npx wrangler deploy --config site/wrangler.jsonc` can attach a hostname and bypasses these checks. |
+| Serving version | The wrapper records the previous deployment, uploads with a unique tag, verifies the serving version, and checks the homepage, release guide, search asset, missing page, and headers. The site uses only static assets and needs no HQ database, runtime credential, or command endpoint. |
+| Browser and routing | Verify the live certificate, redirect, links, search, and headers. The generated CSP hashes rendered scripts, permits WebAssembly for local search, and excludes JavaScript string evaluation. Preserve framing, referrer, and content-type headers. Keep third-party analytics and fonts out. Review hostname attachment, redirects, and injection policy separately for the exact host. |
+| Recovery | Retain the previous sealed artifact and routing state. For receipts, locks, and interrupted uploads, follow the [deployment recovery procedure](release.md#deploy-an-existing-installation). |
 
 ## Free-plan posture
 
 This surface is static documentation, independent of HQ's scheduled collection and D1 costs. Cloudflare documents ordinary static asset requests as free and unlimited; serving the guides and local search needs no application CPU or database calls. Worker caching or adding executable middleware can change billing, so do not carry that claim into a modified deployment without rechecking [static asset billing](https://developers.cloudflare.com/workers/static-assets/billing-and-limitations/).
 
-Keep the generated site within Free's static-file and per-file limits and check its artifact inventory during verification. A Paid account is not permission to omit that check. Search traffic downloads static index fragments; it is not a per-search HQ API invocation. The application has independently documented [Free-plan exceedances](diagnostics.md#cloudflare-free-plan-compatibility).
+Keep the generated site within Free's static-file and per-file limits and check its artifact inventory during verification. A Paid account is not permission to omit that check. Search traffic downloads static index fragments; it is not a per-search HQ API invocation. The application has independently documented [Free-plan exceedances](cloudflare-capacity.md#cloudflare-free-plan-compatibility).
 
 ## Keep private context private
 
-Never include credentials, signed URLs, real repository inventories, screenshots of private workspace content, raw provider bodies, deployment exports, machine paths, or operator recovery notes in public content or build output. Source metadata and environment names in an integration contract are not credential values. Use synthetic examples and audit the generated files, not just the Markdown.
+Use synthetic examples. Audit generated files for credentials, signed URLs, private workspace screenshots or inventories, raw provider bodies, deployment exports, machine paths, and operator recovery notes.

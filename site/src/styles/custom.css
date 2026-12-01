@@ -35,6 +35,9 @@
 .sl-markdown-content table {
   overflow-x: auto;
 }
+.sl-markdown-content table {
+  overflow-wrap: normal;
+}
 .sl-markdown-content a {
   text-underline-offset: 0.2em;
 }

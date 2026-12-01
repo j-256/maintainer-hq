@@ -1,38 +1,30 @@
 ---
-title: Your projects, in one place
-description: Learn to organize projects, understand fleet evidence, and carry out reviewed operations in Maintainer HQ.
+title: Maintainer HQ guide
+description: Create a project, check your repositories, connect providers, or run your own HQ installation.
 ---
 
-# Your projects, in one place
+# Maintainer HQ guide
 
-Maintainer HQ is an online operator workspace for the projects you maintain. Bring together repositories, hooks, monitoring, secret operations, and accountable activity without making your laptop the control plane.
-
-## Self-hosted availability
-
-Maintainer HQ is self-hosted. The maintainer-operated deployment is private and does not offer public accounts. Use the [development](development.md), [secure hosting](hosting.md), and [offline release](release.md) guides to run an independent installation. The [public source](https://github.com/j-256/maintainer-hq) is licensed under AGPL-3.0-only.
+Use HQ to see which projects need attention and follow each finding back to its source. New to a workspace? [Create your first project](getting-started.md).
 
 ## Start with your next task
 
-| I want to... | Start here |
+| I want to... | Open this guide |
 | --- | --- |
-| Get oriented and set up my workspace | [Getting started](getting-started.md) |
-| Understand projects, repositories, and connections | [How HQ is organized](concepts.md) |
-| See what needs attention | [Read the fleet overview](overview.md) |
-| Group work and record Portfolio decisions | [Projects](projects.md) |
-| Find an integration's actual capabilities | [Integration availability](integrations.md) |
-| Follow an agent's exact goal and progress | [Activity](activity.md) |
-| Connect a script or MCP client | [Commands and automation](commands.md) |
-| Diagnose a warning or interrupted operation | [Troubleshooting](troubleshooting.md) |
-| Run my own installation | [Development](development.md) and [secure hosting](hosting.md) |
+| Find a failed check or missing evidence | [Read the fleet overview](overview.md) |
+| Group repositories under a project | [Organize projects](projects.md) |
+| Collect CI and security results | [Connect GitHub](github.md) |
+| Check a hook delivery or endpoint | [Hooks](hooks.md) or [Monitoring](monitoring.md) |
+| Find a secret or update a variable | [Secrets](secrets.md) |
+| Follow work on a goal | [Activity](activity.md) |
+| Connect a CLI or MCP client | [Commands](commands.md) |
+| Recover an interrupted operation | [Troubleshooting](troubleshooting.md) |
 
-## Know which kind of information you are reading
+## Self-hosted availability
 
-**Expectations** describe what you want. **Evidence** records what a source observed and when. **Activity** records changes and attributed work reports. Saving an expectation, linking a monitor, or reporting a passing test does not independently prove that a service is healthy.
+HQ is self-hosted. The maintainer's installation is private. To try HQ locally, follow [local development](development.md). To operate an installation, start with [secure hosting](hosting.md).
 
-HQ distinguishes missing, incomplete, stale, and failed evidence. Its reviewed operations show exact targets and preserve uncertain outcomes so you can recover deliberately.
+<span id="know-which-kind-of-information-you-are-reading"></span>
+<span id="public-guides-private-operations"></span>
 
-## Public guides, private operations
-
-This site contains product documentation, not workspace data. Your deployment's dashboard requires sign-in and workspace membership. Documentation search runs against this static site; it does not search your repositories, Activity, credentials, or provider resources.
-
-Use [the product model](concepts.md) to choose where work belongs, then follow the guide for the operation you need. Provider-specific limits and credential requirements remain explicit in each integration's contract.
+Looking for workspace data? Open your signed-in dashboard. Search here covers the public guides, including [how HQ distinguishes expectations from evidence](concepts.md).
