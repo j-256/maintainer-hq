@@ -5,7 +5,7 @@
   "description": "Static product documentation for Maintainer HQ",
   "license": "AGPL-3.0-only",
   "type": "module",
-  "engines": { "node": ">=22.22.0" },
+  "engines": { "node": ">=22.23.4" },
   "scripts": {
     "dev": "astro dev --host 127.0.0.1",
     "build": "astro build",

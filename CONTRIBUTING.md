@@ -6,7 +6,7 @@ Do not report vulnerabilities or include credentials, private repository data, p
 
 ## Development
 
-Use Node.js 22.18 or newer and the committed lockfiles:
+Use the latest Node.js 22.x release. Install dependencies from the committed lockfiles.
 
 ```sh
 npm ci

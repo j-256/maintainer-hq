@@ -10,7 +10,7 @@ const root = fileURLToPath(new URL("../", import.meta.url));
 const output = join(root, "docs/screenshots/cover.png");
 const args = process.argv.slice(2);
 if (args.includes("-h") || args.includes("--help")) {
-  console.log("Usage: node scripts/capture-cover.mjs\n\nBuild Maintainer HQ and capture its Projects view using isolated local D1 state\nand synthetic projects. Does not contact providers or use a deployed workspace.\nWrites docs/screenshots/cover.png. Requires Node 22.18+, npm ci, and\nnpx playwright install chromium. No environment variables are required;\nHQ_E2E_STATE is replaced with a temporary capture directory.\nExit status: 0 success, 1 capture failure, 2 usage error, 3 missing dependency.");
+  console.log("Usage: node scripts/capture-cover.mjs\n\nBuild Maintainer HQ and capture its Projects view using isolated local D1 state\nand synthetic projects. Does not contact providers or use a deployed workspace.\nWrites docs/screenshots/cover.png. Use the latest Node.js 22.x release.\nRun npm ci and npx playwright install chromium. No environment variables are required;\nHQ_E2E_STATE is replaced with a temporary capture directory.\nExit status: 0 success, 1 capture failure, 2 usage error, 3 missing dependency.");
   process.exit(0);
 }
 if (args.length) {

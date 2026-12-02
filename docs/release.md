@@ -9,7 +9,7 @@ Use `npm run deploy` to update an existing installation. To inspect a deployment
 
 ## Deploy an existing installation
 
-Start from a clean committed checkout with Git, Node.js 22.22 or later, and Python 3 with `sqlite3`. Install the locked dependencies and Chromium, save the absolute path to the reviewed profile, and rehearse the build locally.
+Use the latest Node.js 22.x release. Start from a clean committed checkout with Git and Python 3 with `sqlite3`. Install the locked dependencies and Chromium, save the absolute path to the reviewed profile, and rehearse the build locally.
 
 ```sh
 npm ci

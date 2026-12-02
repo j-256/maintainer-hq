@@ -5,7 +5,7 @@ description: Run the same HQ application with isolated identity, persistent loca
 
 # Local development
 
-From a checkout with Node.js 22.18.0 or newer, install the locked dependencies and prepare the loopback development database.
+Use the latest Node.js 22.x release. From the checkout, install the locked dependencies and prepare the loopback development database.
 
 ```bash
 npm ci
@@ -38,8 +38,6 @@ HQ_E2E_STATE=.wrangler/e2e-check HQ_E2E_PORT=5183 npm run test:e2e
 Install a compatible test browser with `npx playwright install chromium`, or select an existing executable through `HQ_BROWSER_EXECUTABLE`. The same browser configuration supports the packaged production-runtime tests. Tests against synthetic provider responses do not verify live credentials or upstream permissions.
 
 ## Build documentation
-
-The documentation site requires Node.js 22.22 or newer.
 
 ```bash
 npm --prefix site ci
