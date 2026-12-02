@@ -48,6 +48,36 @@
           "reviewedAt": "2026-11-25T21:32:12.000Z",
           "reviewBy": "2026-12-25T21:32:12.000Z",
           "removeWhen": "Remove the override after the installed Workers test adapter stops requesting Zod 4.4.3, and the regenerated lockfile contains no Zod version affected by this advisory."
+        },
+        {
+          "id": "miniflare-ws-pong",
+          "lifecycle": "active",
+          "parent": "miniflare",
+          "package": "ws",
+          "requested": "8.21.0",
+          "replacement": "8.23.1",
+          "advisory": "GHSA-37g9-w4hg-h9qr",
+          "vulnerable": ">=8.0.0 <8.23.0",
+          "reason": "miniflare requests ws 8.21.0, which is affected by unbounded automatic pong responses.",
+          "owner": "HQ maintainers",
+          "reviewedAt": "2026-12-02T02:03:39.000Z",
+          "reviewBy": "2027-01-01T02:03:39.000Z",
+          "removeWhen": "Remove when every installed miniflare uses a patched ws request and the regenerated lockfile resolves only unaffected ws versions."
+        },
+        {
+          "id": "vite-plugin-ws-pong",
+          "lifecycle": "active",
+          "parent": "@cloudflare/vite-plugin",
+          "package": "ws",
+          "requested": "8.22.0",
+          "replacement": "8.23.1",
+          "advisory": "GHSA-37g9-w4hg-h9qr",
+          "vulnerable": ">=8.0.0 <8.23.0",
+          "reason": "@cloudflare/vite-plugin requests ws 8.22.0, which is affected by unbounded automatic pong responses.",
+          "owner": "HQ maintainers",
+          "reviewedAt": "2026-12-02T02:03:39.000Z",
+          "reviewBy": "2027-01-01T02:03:39.000Z",
+          "removeWhen": "Remove when every installed @cloudflare/vite-plugin uses a patched ws request and the regenerated lockfile resolves only unaffected ws versions."
         }
       ]
     },
