@@ -13,7 +13,7 @@ const program = new Command()
   )
   .addHelpText(
     "after",
-    "\nRequires Node.js 22.18 or newer and this project's installed dependencies. No environment variables or credentials are required. Results go to stdout; diagnostics go to stderr. Exit status: 0 checks pass, 1 runtime/upstream failure, 2 invalid input, 4 policy violations.\nThe policy is a schemaVersion 1 document containing manifests and reviewed version-scoped overrides. Each manifest needs an adjacent npm lockfileVersion 3 package-lock.json. See docs/dependencies.md for fields, bounds, and supported override shapes.\nExamples:\n  npm run check:dependencies\n  npm run dependencies:report -- --upstream\n  npm run check:dependencies -- --root /path/to/repository --policy .maintainer-hq/dependencies.json\n",
+    "\nUse the latest Node.js 22.x release and install this project's dependencies. No environment variables or credentials are required. Results go to stdout; diagnostics go to stderr. Exit status: 0 checks pass, 1 runtime/upstream failure, 2 invalid input, 4 policy violations.\nThe policy is a schemaVersion 1 document containing manifests and reviewed version-scoped overrides. Each manifest needs an adjacent npm lockfileVersion 3 package-lock.json. See docs/dependencies.md for fields, bounds, and supported override shapes.\nExamples:\n  npm run check:dependencies\n  npm run dependencies:report -- --upstream\n  npm run check:dependencies -- --root /path/to/repository --policy .maintainer-hq/dependencies.json\n",
   )
   .exitOverride();
 program

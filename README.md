@@ -14,7 +14,7 @@ HQ is self-hosted. The maintainer's installation is private. To run your own, st
 
 ## Develop
 
-Use Node.js 22.18 or newer for the application.
+Use the latest Node.js 22.x release.
 
 ```sh
 npm ci

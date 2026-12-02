@@ -9,7 +9,7 @@ Edit the canonical Markdown guide under `docs/` when the operator workflow chang
 
 ## Build and preview
 
-Use Node.js 22.22.0 or newer for the site. The application alone supports Node.js 22.18.0 or newer. From a checkout with the application dependencies installed, install the site's locked dependencies and run its checks.
+Use the latest Node.js 22.x release. From a checkout with the application dependencies installed, install the site's locked dependencies and run its checks.
 
 ```bash
 npm --prefix site ci
