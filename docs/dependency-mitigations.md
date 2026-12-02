@@ -16,6 +16,7 @@ The application's Miniflare override replaces `sharp@0.35.2` with `0.35.5` for p
 | Parent and request | Replacement | Reason |
 | --- | --- | --- |
 | Miniflare, `undici@7.29.0` | `7.30.1` | [Response content-encoding failure](https://github.com/advisories/GHSA-xjj6-f33q-929c) |
+| Miniflare, `ws@8.21.0`, and Cloudflare Vite plugin, `ws@8.22.0` | `8.23.1` | [Memory exhaustion from automatic pong responses](https://github.com/advisories/GHSA-37g9-w4hg-h9qr) |
 | Workers test adapter, `zod@4.4.3` | `4.6.7` | [Collection-validation memory exhaustion](https://github.com/advisories/GHSA-mrhx-c7xc-m3w5) |
 
 Keep selectors, lifecycle records and lockfile resolutions aligned. Verify the audit, application tests, portable release build and cover capture when changing the toolchain.
