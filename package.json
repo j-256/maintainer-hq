@@ -49,7 +49,7 @@
     "commander": "15.1.0",
     "cron-parser": "5.10.6",
     "hono": "4.13.21",
-    "jose": "6.2.18",
+    "jose": "6.2.19",
     "jsonc-parser": "3.3.1",
     "libsodium-wrappers": "0.8.4",
     "lucide-react": "^1.66.0",
@@ -66,13 +66,13 @@
   },
   "devDependencies": {
     "@axe-core/playwright": "4.14.0",
-    "@cloudflare/vite-plugin": "1.70.1",
+    "@cloudflare/vite-plugin": "1.70.2",
     "@cloudflare/vitest-pool-workers": "0.23.0",
-    "@cloudflare/workers-types": "5.20261123.1",
-    "@playwright/test": "1.64.1",
-    "@tailwindcss/vite": "4.3.3",
+    "@cloudflare/workers-types": "5.20261129.1",
+    "@playwright/test": "1.65.1",
+    "@tailwindcss/vite": "4.3.5",
     "@types/node": "26.6.6",
-    "@types/react": "19.3.0",
+    "@types/react": "19.3.3",
     "@types/react-dom": "19.3.0",
     "@types/semver": "7.8.0",
     "@vitejs/plugin-react": "6.1.2",
@@ -82,7 +82,7 @@
     "typescript": "7.0.2",
     "vite": "8.3.8",
     "vitest": "4.1.12",
-    "wrangler": "4.167.0"
+    "wrangler": "4.169.1"
   },
   "overrides": {
     "miniflare": {
