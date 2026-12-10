@@ -18,7 +18,7 @@
     "@astrojs/check": "0.9.12",
     "@astrojs/markdown-remark": "7.3.10",
     "@astrojs/starlight": "0.43.2",
-    "@fontsource-variable/geist": "5.3.0",
+    "@fontsource-variable/geist": "5.3.1",
     "@fontsource-variable/geist-mono": "5.3.0",
     "astro": "7.4.13",
     "parse5": "8.1.1",
