@@ -27,6 +27,8 @@ Keep selectors, lifecycle records and lockfile resolutions aligned. Verify the a
 
 In `site/package.json`, `postcss-nested` overrides `postcss-selector-parser@6.1.2` with `7.1.6`. Verify nested CSS processing and the documentation checks after changes. [Parser advisory](https://github.com/advisories/GHSA-rj75-hqrm-r3gf) and [version 7 iterator change](https://github.com/postcss/postcss-selector-parser/releases/tag/v7.0.0).
 
+Astro uses SVGO and css-select to process SVG selectors. Override their css-what 7 requests with 8.1.0 until both parents adopt patched versions. Verify the documentation build and audit after changing either override. [Selector parsing advisory](https://github.com/advisories/GHSA-4x64-245j-54h4), [parser depth advisory](https://github.com/advisories/GHSA-2xp8-p559-r942), and [serialization depth advisory](https://github.com/advisories/GHSA-9j36-46c5-8qff).
+
 ## Automation
 
 HQ configures weekly Dependabot updates and groups Cloudflare tools. The dependency-maintenance workflow checks PRs, main-branch pushes, a daily schedule and manual runs. Its lifecycle job runs the app checks, queries upstream release metadata, audits dependencies and retains a bounded report for seven days. The distinct cover-publication job can write its generated cover PR. Dependency updates still need review and integration. Check GitHub's required-check rules to establish merge enforcement.
