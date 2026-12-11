@@ -276,9 +276,16 @@ export function verifyGeneratedConfig(
       JSON.stringify(config[binding]) !== '{"producers":[],"consumers":[]}'
     )
       throw new Error("Unexpected deployment configuration: " + binding);
+  const emptyBindingArrays = ["realtimekit", "oidc_tokens"];
+  for (const binding of emptyBindingArrays) {
+    const value = config[binding];
+    if (value !== undefined && (!Array.isArray(value) || value.length))
+      throw new Error("Unexpected deployment binding: " + binding);
+  }
   const known = new Set([
     ...Object.keys(expected),
     ...bindings,
+    ...emptyBindingArrays,
     "services",
     "configPath",
     "userConfigPath",

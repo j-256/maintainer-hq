@@ -15,8 +15,8 @@
           "vulnerable": "<0.35.5",
           "reason": "Installed Miniflare releases still request Sharp 0.35.2, which includes vulnerable native decoders. Retain Sharp 0.35.5 for patched libheif and librsvg dependencies until every installed toolchain adopts a patched release.",
           "owner": "HQ maintainers",
-          "reviewedAt": "2026-11-09T21:16:00.000Z",
-          "reviewBy": "2026-12-09T21:16:00.000Z",
+          "reviewedAt": "2026-12-11T00:32:23.984Z",
+          "reviewBy": "2027-01-10T00:32:23.984Z",
           "removeWhen": "Remove the override after every installed Miniflare release stops requesting Sharp 0.35.2, and the regenerated lockfile contains no Sharp version affected by the native decoder advisories."
         },
         {
@@ -66,7 +66,7 @@
         },
         {
           "id": "vite-plugin-ws-pong",
-          "lifecycle": "active",
+          "lifecycle": "removed",
           "parent": "@cloudflare/vite-plugin",
           "package": "ws",
           "requested": "8.22.0",
@@ -93,10 +93,10 @@
           "replacement": "7.1.6",
           "advisory": "GHSA-rj75-hqrm-r3gf",
           "vulnerable": "<6.1.5 || >=7.0.0 <7.1.6",
-          "reason": "The installed postcss-nested 6.2.0 dependency permits affected selector-parser releases. Retain the tested 7.1.6 version-scoped override while the installed documentation toolchain is unchanged; newer parent metadata is not repository adoption.",
+          "reason": "The installed postcss-nested 6.2.0 dependency permits affected selector-parser releases. Retain the tested 7.1.6 version-scoped override while the installed postcss-nested release permits affected versions.",
           "owner": "HQ maintainers",
-          "reviewedAt": "2026-11-09T21:16:00.000Z",
-          "reviewBy": "2026-12-09T21:16:00.000Z",
+          "reviewedAt": "2026-12-11T00:32:23.984Z",
+          "reviewBy": "2027-01-10T00:32:23.984Z",
           "removeWhen": "Remove the override after every installed postcss-nested release requests a patched selector parser and the documentation lockfile contains no affected version."
         }
       ]
