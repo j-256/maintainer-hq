@@ -98,6 +98,36 @@
           "reviewedAt": "2026-12-11T00:32:23.984Z",
           "reviewBy": "2027-01-10T00:32:23.984Z",
           "removeWhen": "Remove the override after every installed postcss-nested release requests a patched selector parser and the documentation lockfile contains no affected version."
+        },
+        {
+          "id": "svgo-css-what-parser",
+          "lifecycle": "active",
+          "parent": "svgo",
+          "package": "css-what",
+          "requested": "7.0.0",
+          "replacement": "8.1.0",
+          "advisory": "GHSA-4x64-245j-54h4",
+          "vulnerable": ">=2.0.0 <8.1.0",
+          "reason": "The documentation toolchain requests css-what 7 for SVG selector processing. The verified 8.1.0 resolution fixes selector delimiter handling and the parse and serialize limits tracked by GHSA-2xp8-p559-r942 and GHSA-9j36-46c5-8qff.",
+          "owner": "HQ maintainers",
+          "reviewedAt": "2026-12-11T00:45:17.100Z",
+          "reviewBy": "2027-01-10T00:45:17.100Z",
+          "removeWhen": "Remove the override when the installed parent requests a patched CSS selector parser and the regenerated documentation lockfile contains no affected css-what version."
+        },
+        {
+          "id": "css-select-css-what-parser",
+          "lifecycle": "active",
+          "parent": "css-select",
+          "package": "css-what",
+          "requested": "7.0.0",
+          "replacement": "8.1.0",
+          "advisory": "GHSA-4x64-245j-54h4",
+          "vulnerable": ">=2.0.0 <8.1.0",
+          "reason": "The documentation toolchain requests css-what 7 for SVG selector processing. The verified 8.1.0 resolution fixes selector delimiter handling and the parse and serialize limits tracked by GHSA-2xp8-p559-r942 and GHSA-9j36-46c5-8qff.",
+          "owner": "HQ maintainers",
+          "reviewedAt": "2026-12-11T00:45:17.100Z",
+          "reviewBy": "2027-01-10T00:45:17.100Z",
+          "removeWhen": "Remove the override when the installed parent requests a patched CSS selector parser and the regenerated documentation lockfile contains no affected css-what version."
         }
       ]
     }
