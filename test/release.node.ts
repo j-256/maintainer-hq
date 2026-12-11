@@ -61,7 +61,10 @@ test("generated config rejects merged databases, inherited schedules and unrevie
   };
   assert.doesNotThrow(() => verifyGeneratedConfig(config, fixture));
   assert.doesNotThrow(() =>
-    verifyGeneratedConfig({ ...config, k2: [] }, fixture),
+    verifyGeneratedConfig(
+      { ...config, k2: [], realtimekit: [], oidc_tokens: [] },
+      fixture,
+    ),
   );
   assert.deepEqual(config.limits, {
     cpu_ms: 2000,
@@ -77,6 +80,10 @@ test("generated config rejects merged databases, inherited schedules and unrevie
     { vars: { ...config.vars, EXTRA: "unreviewed" } },
     { services: [{ binding: "UNREVIEWED", service: "other" }] },
     { k2: [{ binding: "K2_STREAM", stream: "unexpected-stream" }] },
+    { realtimekit: [{ binding: "MEETINGS", app_id: "unreviewed" }] },
+    { realtimekit: null },
+    { oidc_tokens: [{ binding: "TOKEN", audience: "unreviewed" }] },
+    { oidc_tokens: false },
     { future_binding: {} },
     { env: { production: {} } },
     { assets: { ...config.assets, run_worker_first: false } },
