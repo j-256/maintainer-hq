@@ -54,11 +54,7 @@ test("release profiles reject unknown fields, shared targets, and invalid identi
 });
 
 test("generated config rejects merged databases, inherited schedules and unreviewed bindings", () => {
-  const config = {
-    ...portableConfig(fixture),
-    main: "index.js",
-    rules: [{ type: "ESModule", globs: ["**/*.js", "**/*.mjs"] }],
-  };
+  const config = portableConfig(fixture);
   assert.doesNotThrow(() => verifyGeneratedConfig(config, fixture));
   assert.doesNotThrow(() =>
     verifyGeneratedConfig(
@@ -80,6 +76,8 @@ test("generated config rejects merged databases, inherited schedules and unrevie
     { d1_databases: [...config.d1_databases, ...config.d1_databases] },
     { triggers: { crons: ["*/5 * * * *"] } },
     { routes: ["workspace.example/*"] },
+    { main: "other.js" },
+    { rules: [] },
     { workers_dev: true },
     { preview_urls: true },
     { limits: { cpu_ms: 30_000, subrequests: 10_000 } },
@@ -104,12 +102,7 @@ test("generated config rejects merged databases, inherited schedules and unrevie
 });
 
 test("release config requires disabled source-map uploads", () => {
-  const config = {
-    ...portableConfig(fixture),
-    upload_source_maps: false,
-    main: "index.js",
-    rules: [{ type: "ESModule", globs: ["**/*.js", "**/*.mjs"] }],
-  };
+  const config = portableConfig(fixture);
   assert.doesNotThrow(() => verifyGeneratedConfig(config, fixture));
   for (const value of [true, undefined, "false", null])
     assert.throws(
@@ -120,11 +113,7 @@ test("release config requires disabled source-map uploads", () => {
 });
 
 test("release logs retain diagnostics while rejecting missing redaction and extra capture", () => {
-  const config = {
-    ...portableConfig(fixture),
-    main: "index.js",
-    rules: [{ type: "ESModule", globs: ["**/*.js", "**/*.mjs"] }],
-  };
+  const config = portableConfig(fixture);
   assert.deepEqual(config.observability, {
     enabled: true,
     redact_query_string: true,
@@ -155,11 +144,7 @@ test("private monitoring bindings are exact reviewed authority alongside hooks",
       { binding: "MONITORING_PRIMARY", service: "synthetic-monitor" },
     ],
   });
-  const config = {
-    ...portableConfig(enabled),
-    main: "index.js",
-    rules: [{ type: "ESModule", globs: ["**/*.js", "**/*.mjs"] }],
-  };
+  const config = portableConfig(enabled);
   assert.deepEqual(config.services, [
     ...enabled.hookrelayBindings!,
     ...enabled.monitoringBindings!,
@@ -210,11 +195,7 @@ test("private monitoring bindings are exact reviewed authority alongside hooks",
 
 test("scheduled release profiles drain bounded batches on a minute cadence", () => {
   const enabled = { ...fixture, scheduledCollection: true };
-  const config = {
-    ...portableConfig(enabled),
-    main: "index.js",
-    rules: [{ type: "ESModule", globs: ["**/*.js", "**/*.mjs"] }],
-  };
+  const config = portableConfig(enabled);
   assert.deepEqual(config.triggers.crons, ["* * * * *"]);
   assert.doesNotThrow(() => verifyGeneratedConfig(config, enabled));
   assert.throws(() =>
@@ -228,11 +209,7 @@ test("scheduled release profiles drain bounded batches on a minute cadence", () 
 
 test("push bindings and SQLite class migrations are explicit reviewed authority", () => {
   const enabled = { ...fixture, workspacePush: true };
-  const config = {
-    ...portableConfig(enabled),
-    main: "index.js",
-    rules: [{ type: "ESModule", globs: ["**/*.js", "**/*.mjs"] }],
-  };
+  const config = portableConfig(enabled);
   assert.doesNotThrow(() => verifyGeneratedConfig(config, enabled));
   assert.notEqual(profileFingerprint(enabled), review);
   assert.throws(() => verifyGeneratedConfig(config, fixture));
@@ -273,11 +250,7 @@ test("private Hookrelay bindings require exact reviewed targets without inherite
       { binding: "HOOKRELAY_PRIMARY", service: "synthetic-hookrelay" },
     ],
   });
-  const config = {
-    ...portableConfig(enabled),
-    main: "index.js",
-    rules: [{ type: "ESModule", globs: ["**/*.js", "**/*.mjs"] }],
-  };
+  const config = portableConfig(enabled);
   assert.notEqual(profileFingerprint(enabled), review);
   assert.doesNotThrow(() => verifyGeneratedConfig(config, enabled));
   assert.throws(() =>

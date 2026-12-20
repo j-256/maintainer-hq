@@ -1,5 +1,6 @@
 import { execFileSync } from "node:child_process";
 import { readFile, readdir } from "node:fs/promises";
+import { workerOutput } from "./worker-output.ts";
 import { join } from "node:path";
 
 export const SOURCE_REPOSITORY_URL = "https://github.com/j-256/maintainer-hq";
@@ -69,8 +70,9 @@ export async function checkPublication() {
     if (/[\u2014\u2018\u2019\u201c\u201d]/.test(content))
       failures.push(file + ": non-portable punctuation");
   }
-  const workerBundle = await readFile("dist/maintainer_hq/index.js", "utf8");
-  const clientBundle = (await readFiles("dist/client")).join("\n");
+  const output = workerOutput(process.cwd());
+  const workerBundle = await readFile(output.entry, "utf8");
+  const clientBundle = (await readFiles(output.assets)).join("\n");
   if (workerBundle.includes("development-owner"))
     failures.push("Production build includes the development identity");
   if (!hasExactSourceRepositoryUrl(clientBundle))

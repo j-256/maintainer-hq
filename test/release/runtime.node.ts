@@ -9,6 +9,10 @@ import { setTimeout as delay } from "node:timers/promises";
 import { test } from "node:test";
 import { chromium, expect } from "@playwright/test";
 import { mockSecrets } from "../../e2e/secrets-fixture";
+import {
+  verifyWorkerOutput,
+  workerOutput,
+} from "../../scripts/worker-output.ts";
 import { buildArtifact, verifyArtifact } from "../../scripts/release-artifact";
 import { readReleaseProfile, sha256 } from "../../scripts/release-profile";
 import {
@@ -34,30 +38,35 @@ test(
       review,
       artifact,
     );
-    const workerOutput = join(process.cwd(), "dist", "maintainer_hq");
-    for (const config of [
-      join(workerOutput, "wrangler.json"),
-      join(artifact, "wrangler.json"),
-    ]) {
-      assert.equal(
-        JSON.parse(await readFile(config, "utf8")).upload_source_maps,
-        false,
+    const output = workerOutput(process.cwd());
+    const builtPath = join(output.directory, "worker.config.json");
+    const original = await readFile(builtPath, "utf8");
+    const built = JSON.parse(original);
+    assert.equal(built.observability.logs.invocationLogs, false);
+    assert.equal(built.observability.redactQueryString, true);
+    assert.equal(built.env.WORKSPACE_EVENTS.worker, base.workerName);
+    try {
+      const env = { ...built.env, EXTRA: { type: "assets" } };
+      await writeFile(builtPath, JSON.stringify({ ...built, env }));
+      await assert.rejects(
+        verifyWorkerOutput(process.cwd(), { ...base, workspacePush: true }),
+        /differs from the reviewed release configuration/,
       );
-      assert.deepEqual(
-        JSON.parse(await readFile(config, "utf8")).observability,
-        {
-          enabled: true,
-          redact_query_string: true,
-          logs: { enabled: true, invocation_logs: false, persist: true },
-          traces: { enabled: false },
-          issues: { enabled: false },
-        },
-      );
+    } finally {
+      await writeFile(builtPath, original);
     }
-    assert.equal(
-      (await readdir(workerOutput)).some((name) => name.endsWith(".map")),
-      false,
+    const config = JSON.parse(
+      await readFile(join(artifact, "wrangler.json"), "utf8"),
     );
+    assert.equal(config.upload_source_maps, false);
+    assert.deepEqual(config.observability, {
+      enabled: true,
+      redact_query_string: true,
+      logs: { enabled: true, invocation_logs: false, persist: true },
+      traces: { enabled: false },
+      issues: { enabled: false },
+    });
+    assert.deepEqual(await readdir(output.bundle), ["index.js"]);
     assert.doesNotMatch(
       await readFile(join(artifact, "worker.js"), "utf8"),
       /\/\/[#@]\s*sourceMappingURL=/,

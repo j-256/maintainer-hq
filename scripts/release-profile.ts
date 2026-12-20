@@ -353,9 +353,8 @@ export function verifyGeneratedConfig(
     config.compatibility_date !== RELEASE_COMPATIBILITY_DATE ||
     JSON.stringify(config.compatibility_flags) !== '["nodejs_compat"]' ||
     config.no_bundle !== true ||
-    config.main !== "index.js" ||
-    JSON.stringify(config.rules) !==
-      '[{"type":"ESModule","globs":["**/*.js","**/*.mjs"]}]'
+    config.main !== "worker.js" ||
+    config.rules !== undefined
   )
     throw new Error("Unexpected Worker build contract");
 }

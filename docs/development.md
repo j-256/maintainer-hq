@@ -15,6 +15,8 @@ npm run dev
 
 Open `http://127.0.0.1:5178/activity`. The idempotent seed supplies an isolated owner, while repository health requires observed evidence. The database and journal persist under `.wrangler/state` across restarts. Keep that directory private.
 
+The Cloudflare Vite plugin reads `cloudflare.config.ts` for the production build. The Vite server selects `wrangler.dev.jsonc` or `wrangler.e2e.jsonc` through `scripts/vite-worker.ts`, so its local D1 binding matches the Wrangler preparation commands. Keep `.cloudflare/output` private and out of version control. Reviewed builds can include installation-specific settings there.
+
 Keep the server on loopback and use synthetic or isolated test credentials. UI credential-storage tests may load a synthetic `PROVIDER_CREDENTIAL_KEYS` keyring from an ignored, owner-only `.dev.vars`. Keep production keys and broad provider tokens out of development. Changing a stored token leaves upstream authorization in effect.
 
 ## Verify changes

@@ -4,10 +4,8 @@ import tailwindcss from "@tailwindcss/vite";
 import { cloudflare } from "@cloudflare/vite-plugin";
 import { fileURLToPath, URL } from "node:url";
 import { resolve } from "node:path";
-import {
-  readReleaseProfile,
-  releaseOverrides,
-} from "./scripts/release-profile.ts";
+import { readReleaseProfile } from "./scripts/release-profile.ts";
+import { viteWorker } from "./scripts/vite-worker.ts";
 
 export default defineConfig(async ({ command, mode }) => {
   const release = mode === "release";
@@ -22,6 +20,7 @@ export default defineConfig(async ({ command, mode }) => {
       "Review the exact deployment profile before building a release artifact",
     );
   return {
+    build: { sourcemap: false },
     cacheDir:
       mode === "e2e"
         ? e2eState
@@ -35,20 +34,17 @@ export default defineConfig(async ({ command, mode }) => {
       tailwindcss(),
       cloudflare({
         remoteBindings: false,
-        ...(e2eState ? { persistState: { path: e2eState } } : {}),
-        ...(reviewed
-          ? {
-              config(config) {
-                Object.assign(config, releaseOverrides(reviewed.profile));
-              },
-            }
-          : {}),
-        configPath:
-          command === "serve"
-            ? mode === "e2e"
-              ? "./wrangler.e2e.jsonc"
-              : "./wrangler.dev.jsonc"
-            : "./wrangler.jsonc",
+        types: { generate: false },
+        persistState: { path: e2eState || ".wrangler/state" },
+        config: () =>
+          viteWorker(
+            command === "build"
+              ? "production"
+              : mode === "e2e"
+                ? "e2e"
+                : "development",
+            reviewed?.profile,
+          ),
       }),
     ],
     resolve: {
