@@ -8,6 +8,7 @@ import {
 } from "node:fs/promises";
 import { resolve, join, relative, sep } from "node:path";
 import { execFileSync, spawn } from "node:child_process";
+import { verifyWorkerOutput } from "./worker-output.ts";
 import { z } from "zod";
 import { staticHeaderRules } from "../shared/security";
 import {
@@ -283,21 +284,16 @@ export async function buildArtifact(
     throw new Error(
       "Source files changed during the build; start a fresh reviewed build",
     );
-  const workerDirectory = join(root, "dist", "maintainer_hq");
-  const generated = JSON.parse(
-    await readFile(join(workerDirectory, "wrangler.json"), "utf8"),
-  );
-  verifyGeneratedConfig(generated, profile);
+  const worker = await verifyWorkerOutput(root, profile);
+  const config = portableConfig(profile);
+  verifyGeneratedConfig(config, profile);
   await mkdir(directory, { recursive: false });
-  await copyFile(
-    join(workerDirectory, "index.js"),
-    join(directory, "worker.js"),
-  );
-  await copyTree(join(root, "dist/client"), join(directory, "assets"));
+  await copyFile(worker.entry, join(directory, "worker.js"));
+  await copyTree(worker.assets, join(directory, "assets"));
   await copyTree(join(root, "migrations"), join(directory, "migrations"));
   await writeFile(
     join(directory, "wrangler.json"),
-    JSON.stringify(portableConfig(profile), null, 2) + "\n",
+    JSON.stringify(config, null, 2) + "\n",
     { flag: "wx" },
   );
   const files = await inventory(directory);

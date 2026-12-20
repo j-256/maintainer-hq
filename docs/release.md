@@ -83,7 +83,7 @@ npm run release -- verify --artifact <artifact-directory> --review <profile-fing
 
 The output directory must not exist, and its parent must exist. Keep profiles and artifacts outside tracked source. Save the profile fingerprint and the build's artifact fingerprint separately from the artifact. `inspect` validates shape and review binding, not the existence or ownership of Cloudflare resources. Neither fingerprint grants deployment permission.
 
-The build typechecks unchanged source, disables remote development bindings, and excludes the shell API token and inherited environment selection. It replaces reviewed fields in the Vite configuration before validating the generated database, schedule, identity variables, API routing, and bindings. Review tooling changes that produce unrecognized configuration.
+The build typechecks unchanged source, disables remote development bindings, and excludes the shell API token and inherited environment selection. The reviewed profile supplies the release bindings. Packaging checks the Cloudflare Vite plugin's build output against the approved account, release mode, Worker configuration, and single-module manifest. It copies the module and static assets into the artifact and verifies the portable Wrangler configuration separately. Deploy only from the verified artifact.
 
 | Artifact check | What to verify |
 | --- | --- |
