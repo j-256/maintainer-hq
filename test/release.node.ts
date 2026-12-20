@@ -62,7 +62,13 @@ test("generated config rejects merged databases, inherited schedules and unrevie
   assert.doesNotThrow(() => verifyGeneratedConfig(config, fixture));
   assert.doesNotThrow(() =>
     verifyGeneratedConfig(
-      { ...config, k2: [], realtimekit: [], oidc_tokens: [] },
+      {
+        ...config,
+        k2: [],
+        realtimekit: [],
+        oidc_tokens: [],
+        federated_credentials: [],
+      },
       fixture,
     ),
   );
@@ -84,6 +90,9 @@ test("generated config rejects merged databases, inherited schedules and unrevie
     { realtimekit: null },
     { oidc_tokens: [{ binding: "TOKEN", audience: "unreviewed" }] },
     { oidc_tokens: false },
+    { federated_credentials: [{ binding: "UNREVIEWED" }] },
+    { federated_credentials: null },
+    { federated_credentials: {} },
     { future_binding: {} },
     { env: { production: {} } },
     { assets: { ...config.assets, run_worker_first: false } },
