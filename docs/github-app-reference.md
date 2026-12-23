@@ -38,6 +38,8 @@ Review diagnostics by correlation ID, provider stage, HTTP status, and scope. Fo
 
 ## Resource limits and Free-plan compatibility
 
+HQ reads up to 100 repositories per installation page and per workspace grant. GitHub can include full repository objects in both the inventory and installation token responses. HQ caps each inventory page, its metadata token response, and multi-repository token responses at 1 MiB. Ordinary App responses, including single-repository token responses, retain a 256 KiB limit. Larger responses fail closed. Review the installation scope before retrying.
+
 The 2026-11-10 limit check found that Workers Free allows 50 external subrequests and 10 ms CPU per invocation. Paid defaults to 10,000 external subrequests. D1 allows 50 queries per Free invocation, 1,000 on Paid, and 100 bound parameters per statement. A D1 batch counts as one API call while its statements and trigger work still consume database resources. [Workers limits](https://developers.cloudflare.com/workers/platform/limits/) and [D1 limits](https://developers.cloudflare.com/d1/platform/limits/)
 
 The measurements below use local D1/services, generated RSA keys, one installation, immediate responses, and no cooldowns or concurrent changes. They exclude complete outer HTTP authentication, deployed CPU, and billable rows. Run the following command to reproduce the `APP_RESOURCE_` records.

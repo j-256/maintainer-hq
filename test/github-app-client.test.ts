@@ -1,5 +1,6 @@
 import { beforeAll, describe, expect, it, vi } from "vitest";
 import { GitHubAppClient } from "../worker/github-app-client";
+import { GITHUB_APP_LIMITS as LIMITS } from "../shared/github-apps";
 import { githubAppTestKey } from "./helpers/github-app-keys";
 
 let key: Awaited<ReturnType<typeof githubAppTestKey>>;
@@ -46,6 +47,47 @@ function client(fetcher: typeof fetch) {
 }
 
 describe("GitHub App fixed-origin client", () => {
+  it("reads full repository pages and multi-repository grants without retaining unrelated metadata", async () => {
+    const repositories = Array.from({ length: LIMITS.PAGE_SIZE }, (_, index) => ({
+      ...repository,
+      id: index + 1,
+      full_name: "example/project-" + index,
+      description: "ignored".repeat(800),
+    }));
+    const api = client(async (url) => {
+      const path = new URL(String(url)).pathname;
+      if (path === "/app/installations/7")
+        return Response.json({ ...installation, repository_selection: "all" });
+      if (path === "/installation/repositories")
+        return Response.json({ total_count: repositories.length, repositories });
+      return Response.json(tokenResponse({
+        permissions: { metadata: "read" },
+        repository_selection: "all",
+        repositories,
+      }));
+    });
+    const page = await api.listInstallationRepositories(7);
+    expect(page.items).toHaveLength(repositories.length);
+    expect(page.nextCursor).toBeNull();
+    expect(JSON.stringify(page)).not.toContain("ignored");
+    const token = await api.mintToken({
+      installationId: 7,
+      repositoryIds: page.items.map((item) => item.id),
+      permissions: { metadata: "read" },
+    });
+    expect(token.repositories).toEqual(page.items);
+  });
+
+  it("rejects oversized valid JSON even for repository batches", async () => {
+    const repositories = [repository, { ...repository, id: 102 }];
+    const api = client(async () => Response.json(tokenResponse({
+      repositories,
+      ignored: "x".repeat(LIMITS.REPOSITORY_PAGE_BYTES),
+    })));
+    await expect(api.mintToken({ ...scope, repositoryIds: [101, 102] }))
+      .rejects.toMatchObject({ code: "github_app_response_invalid" });
+  });
+
   it("preserves the global receiver required by native Workers fetch", async () => {
     const app = {
       id: 42,
