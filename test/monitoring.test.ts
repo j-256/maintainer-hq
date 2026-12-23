@@ -449,6 +449,70 @@ beforeEach(async () => {
 afterEach(() => vi.useRealTimers());
 
 describe("Monitoring enrollment, reads, and private transport", () => {
+  it("checks a workspace provider before enrollment without disclosing configuration or sending a probe", async () => {
+    const input = { ...workspace, providerRef: "primary" };
+    const schema = commands.monitoring_provider_check;
+    expect(
+      commandAnnotations("monitoring_provider_check", schema.readOnly),
+    ).toMatchObject({ readOnlyHint: true, openWorldHint: true });
+    expect(schema.schema.safeParse({ ...input, url: target.url }).success).toBe(
+      false,
+    );
+    await expect(
+      as("outside").monitoringProviderCheck(input),
+    ).rejects.toMatchObject({ status: 404 });
+    for (const caller of [
+      as("viewer"),
+      as("operator"),
+      as("owner", { sourceId: "publisher" }),
+    ])
+      await expect(caller.monitoringProviderCheck(input)).rejects.toMatchObject(
+        { status: 403 },
+      );
+    await expect(
+      as("outside").monitoringProviderCheck({ ...input, workspaceId: "beta" }),
+    ).rejects.toMatchObject({ code: "monitoring_not_configured" });
+    expect(fetcher).not.toHaveBeenCalled();
+    capabilities = ["read"];
+    const result = await as().monitoringProviderCheck(input);
+    expect(result).toEqual({
+      capabilities: ["read"],
+      readAt: time(),
+      targetCount: configuration.targets.length,
+      runtimeConfigured: true,
+      enabled: true,
+    });
+    expect(fetcher).toHaveBeenCalledTimes(1);
+    expect(JSON.parse(String(fetcher.mock.calls[0]![1].body))).toEqual({
+      version: 1,
+      command: "snapshot",
+      input: workspace,
+    });
+    expect(await as().monitoringConnections(workspace)).toEqual([]);
+  });
+  it("reports rejected monitoring credentials and rechecks owner access after a provider read", async () => {
+    const input = { ...workspace, providerRef: "primary" };
+    fetcher.mockResolvedValueOnce(
+      Response.json(
+        { error: { code: "unauthorized", message: PRIVATE } },
+        { status: 401 },
+      ),
+    );
+    await expect(as().monitoringProviderCheck(input)).rejects.toMatchObject({
+      code: "monitoring_provider_unauthorized",
+      message: expect.not.stringContaining(PRIVATE),
+    });
+    const original = fetcher.getMockImplementation()!;
+    fetcher.mockImplementationOnce(async (url, init) => {
+      await bindings.HQ_DB.prepare(
+        "UPDATE members SET role='viewer',revision=revision+1 WHERE subject='owner'",
+      ).run();
+      return original(url, init);
+    });
+    await expect(as().monitoringProviderCheck(input)).rejects.toMatchObject({
+      status: 403,
+    });
+  });
   it("searches beyond the first provider page and matches linked repository names", async () => {
     await save();
     configuration.targets = Array.from({ length: 120 }, (_, index) => ({

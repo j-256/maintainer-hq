@@ -46,6 +46,21 @@ async function monitoring(page: Page, viewer = false) {
   );
   return state;
 }
+test("monitoring access can recover in the repository without losing context", async ({ page }) => {
+  const state = await monitoring(page);
+  state.denied = true;
+  const url = repositoryUrl(MONITOR_REPOSITORIES[0]!.id, "monitoring");
+  await page.goto(url);
+  const dialog = page.getByRole("dialog");
+  await expect(dialog.getByRole("alert")).toContainText("invalid or expired");
+  await expect(dialog.getByRole("button", { name: "Copy request" })).toBeVisible();
+  expect(state.calls.some((call) => call.name === "monitoring_targets")).toBe(false);
+  state.denied = false;
+  await dialog.getByRole("button", { name: "Retry provider summary" }).click();
+  await expect(dialog.getByRole("button", { name: "Link monitor" })).toBeEnabled();
+  expect(new URL(page.url()).pathname + new URL(page.url()).search).toBe(url);
+  expect(state.applies).toBe(0);
+});
 test("monitoring resolver can narrow the inventory to linked targets and preserve search", async ({
   page,
 }) => {

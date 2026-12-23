@@ -722,6 +722,11 @@ export function OverviewView({ snapshot }: { snapshot: Snapshot }) {
                       : "Not configured"}
             </span>
           </h2>
+          {!operational.some((item) => item.provider === "endpoint-monitor") ? (
+            <Button variant="outline" size="sm" asChild>
+              <Link to={attentionHref("/monitoring", workspaceId)}>Set up monitoring</Link>
+            </Button>
+          ) : null}
           {selected.length ? (
             <Button
               variant="outline"

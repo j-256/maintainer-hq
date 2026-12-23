@@ -1,4 +1,26 @@
-import type { JsonValue } from "./monitoring";
+import {
+  MONITOR_LIMITS,
+  monitorUrl,
+  type JsonValue,
+  type MonitorTarget,
+} from "./monitoring";
+
+export function suggestTargetId(url: string, targets: MonitorTarget[]) {
+  if (!monitorUrl.safeParse(url).success) return "";
+  const host = new URL(url).hostname
+    .replace(/[^a-z0-9]+/g, "-")
+    .replace(/^-+/, "");
+  const used = new Set(targets.map((target) => target.id));
+  for (let index = 1; index <= used.size + 1; index++) {
+    const suffix = index === 1 ? "" : "-" + index;
+    const stem = host
+      .slice(0, MONITOR_LIMITS.TARGET_ID_LENGTH - suffix.length)
+      .replace(/-+$/, "");
+    const id = (stem || "endpoint") + suffix;
+    if (!used.has(id)) return id;
+  }
+  return "";
+}
 
 export const JSON_FIELD_TYPES = [
   "string",

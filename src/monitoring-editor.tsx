@@ -1,5 +1,6 @@
 import { sameExpectationFlow } from "../shared/expectation-resolution";
 import { useRef, useState, type FormEvent } from "react";
+import { Settings2 } from "lucide-react";
 import { useQuery } from "@tanstack/react-query";
 import { CAPABILITY, type Snapshot } from "../shared/domain";
 import {
@@ -7,6 +8,7 @@ import {
   MONITOR_LIMITS,
   monitorDefaultsSchema,
   monitorTargetSchema,
+  monitorUrl,
   type JsonValue,
   type MonitorChange,
   type MonitorConnection,
@@ -15,8 +17,9 @@ import {
   type MonitorReview,
   type MonitorTarget,
 } from "../shared/monitoring";
-import { jsonFields, jsonFieldsValue } from "../shared/monitoring-editor";
+import { jsonFields, jsonFieldsValue, suggestTargetId } from "../shared/monitoring-editor";
 import { command } from "./lib/api";
+import { Disclosure } from "./components/ui/disclosure";
 import { Button } from "./components/ui/button";
 import { Checkbox } from "./components/ui/checkbox";
 import { Input } from "./components/ui/input";
@@ -230,6 +233,8 @@ function ConfigurationForm({
   } = props;
   const [base, setBase] = useState(initial);
   const [draft, setDraft] = useState(() => draftFields(initial, targetId));
+  const [customId, setCustomId] = useState(false);
+  const targets = base.result.configuration?.configuration.targets ?? [];
   const [baseline, setBaseline] = useState(() => JSON.stringify(draft));
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<unknown>(null);
@@ -278,6 +283,7 @@ function ConfigurationForm({
       const next = draftFields(current, targetId);
       setBase(current);
       setDraft(next);
+      setCustomId(false);
       setBaseline(JSON.stringify(next));
       attempt.current = null;
     } catch (failure) {
@@ -340,6 +346,8 @@ function ConfigurationForm({
               .map((issue) => issue.path.join(" / ") + ": " + issue.message)
               .join(". "),
           );
+        if (!targetId && targets.some((item) => item.id === target.data.id))
+          throw new Error("This target ID is in use. Choose a different ID.");
         change = {
           kind: "target",
           action: targetId ? "update" : "create",
@@ -404,8 +412,9 @@ function ConfigurationForm({
                   : "Add monitor target"}
             </DialogTitle>
             <DialogDescription>
-              Review changes before applying. Keep credentials out of URLs and
-              expectations.
+              {targetId || defaults
+                ? "Review changes before applying. Keep credentials out of URLs and expectations."
+                : "Enter a public health URL. You can review the check before it starts."}
             </DialogDescription>
           </DialogHeader>
           <form className="hook-form" onSubmit={review}>
@@ -416,12 +425,14 @@ function ConfigurationForm({
                 changes. The deployment owner must grant configure access.
               </p>
             ) : null}
-            <p className="hook-muted">
-              Editing configuration revision{" "}
-              {base.result.configuration?.revision ?? 0}. HQ and the provider
-              CLI use this saved configuration. Unrelated target definitions are
-              preserved.
-            </p>
+            {defaults || targetId ? (
+              <p className="hook-muted">
+                Editing configuration revision{" "}
+                {base.result.configuration?.revision ?? 0}. HQ and the provider
+                CLI use this saved configuration. Unrelated target definitions
+                are preserved.
+              </p>
+            ) : null}
             {defaults ? (
               <>
                 <DefaultsFields
@@ -440,28 +451,14 @@ function ConfigurationForm({
             ) : (
               <>
                 <div className="monitor-form-grid">
-                  <label htmlFor="monitor-id">
-                    Target ID
-                    <Input
-                      id="monitor-id"
-                      required
-                      maxLength={64}
-                      value={draft.target.id}
-                      disabled={disabled || Boolean(targetId)}
-                      pattern="[a-z0-9](?:[a-z0-9-]{0,62}[a-z0-9])?"
-                      placeholder="service-health"
-                      onChange={(event) =>
-                        setDraft({
-                          ...draft,
-                          target: { ...draft.target, id: event.target.value },
-                        })
-                      }
-                    />
-                  </label>
                   <label htmlFor="monitor-url">
                     Endpoint URL
                     <Input
                       id="monitor-url"
+                      aria-label="Endpoint URL"
+                      aria-describedby={
+                        targetId ? undefined : "monitor-url-help"
+                      }
                       type="url"
                       required
                       maxLength={MONITOR_LIMITS.URL_BYTES}
@@ -469,40 +466,60 @@ function ConfigurationForm({
                       value={draft.target.url}
                       disabled={disabled}
                       placeholder="https://example.com/health"
-                      onChange={(event) =>
+                      onChange={(event) => {
+                        const url = event.target.value;
+                        const id =
+                          targetId || customId
+                            ? draft.target.id
+                            : suggestTargetId(url, targets);
                         setDraft({
                           ...draft,
-                          target: { ...draft.target, url: event.target.value },
-                        })
-                      }
+                          target: { ...draft.target, url, id },
+                        });
+                      }}
                     />
+                    {!targetId ? (
+                      <span className="hook-muted" id="monitor-url-help">
+                        Use HTTP or HTTPS. Leave out credentials and fragments.
+                      </span>
+                    ) : null}
+                  </label>
+                  <label htmlFor="monitor-id">
+                    Target ID
+                    <Input
+                      id="monitor-id"
+                      aria-label="Target ID"
+                      aria-describedby={
+                        targetId ? undefined : "monitor-id-help"
+                      }
+                      required={monitorUrl.safeParse(draft.target.url).success}
+                      maxLength={MONITOR_LIMITS.TARGET_ID_LENGTH}
+                      value={draft.target.id}
+                      disabled={disabled || Boolean(targetId)}
+                      pattern="[a-z0-9](?:[a-z0-9\-]{0,62}[a-z0-9])?"
+                      placeholder="service-health"
+                      onChange={(event) => {
+                        setCustomId(true);
+                        setDraft({
+                          ...draft,
+                          target: { ...draft.target, id: event.target.value },
+                        });
+                      }}
+                    />
+                    {!targetId ? (
+                      <span className="hook-muted" id="monitor-id-help">
+                        Permanent once saved. Use lowercase letters, digits, and
+                        hyphens.
+                      </span>
+                    ) : null}
                   </label>
                 </div>
-                <DefaultsFields
-                  value={{ ...draft.defaults, ...draft.target }}
-                  disabled={disabled}
-                  onChange={({
-                    method,
-                    failureThreshold,
-                    recoveryThreshold,
-                    timeoutMilliseconds,
-                  }) =>
-                    setDraft({
-                      ...draft,
-                      target: {
-                        ...draft.target,
-                        method,
-                        failureThreshold,
-                        recoveryThreshold,
-                        timeoutMilliseconds,
-                      },
-                    })
-                  }
-                />
                 <label htmlFor="monitor-statuses">
                   Expected HTTP statuses (optional)
                   <Input
                     id="monitor-statuses"
+                    aria-label="Expected HTTP statuses (optional)"
+                    aria-describedby="monitor-status-help"
                     value={draft.statuses}
                     maxLength={2000}
                     disabled={disabled}
@@ -511,139 +528,189 @@ function ConfigurationForm({
                       setDraft({ ...draft, statuses: event.target.value })
                     }
                   />
-                  <span className="hook-muted">
-                    Comma-separated statuses. Leave empty to check reachability
-                    (responses below 500). Selected Cloudflare error statuses
-                    open incidents immediately.
+                  <span className="hook-muted" id="monitor-status-help">
+                    Use 200 for success or list codes separated by commas.
+                    Leaving this blank accepts any response below 500, including
+                    404.
                   </span>
                 </label>
-                <fieldset className="monitor-assertions">
-                  <legend>Response checks</legend>
+                <Disclosure
+                  icon={Settings2}
+                  title="Request settings and response checks"
+                  open={Boolean(targetId || error)}
+                  description={
+                    draft.target.method +
+                    " every " +
+                    draft.defaults.probeIntervalMinutes +
+                    (draft.defaults.probeIntervalMinutes === 1
+                      ? " minute"
+                      : " minutes") +
+                    ", " +
+                    draft.target.timeoutMilliseconds / 1000 +
+                    "s timeout, failure threshold " +
+                    draft.target.failureThreshold +
+                    ", recovery threshold " +
+                    draft.target.recoveryThreshold
+                  }
+                >
+                  <DefaultsFields
+                    value={{ ...draft.defaults, ...draft.target }}
+                    disabled={disabled}
+                    onChange={({
+                      method,
+                      failureThreshold,
+                      recoveryThreshold,
+                      timeoutMilliseconds,
+                    }) =>
+                      setDraft({
+                        ...draft,
+                        target: {
+                          ...draft.target,
+                          method,
+                          failureThreshold,
+                          recoveryThreshold,
+                          timeoutMilliseconds,
+                        },
+                      })
+                    }
+                  />
                   <p className="hook-muted">
-                    Body checks require GET. Redirect checks require explicit
-                    3xx statuses.
+                    Selected Cloudflare error statuses open incidents
+                    immediately.
                   </p>
-                  <label className="hook-checkbox">
-                    <Checkbox
-                      checked={draft.typeEnabled}
-                      disabled={disabled}
-                      onCheckedChange={(checked) =>
-                        setDraft({ ...draft, typeEnabled: Boolean(checked) })
-                      }
-                    />
-                    Require a content type
-                  </label>
-                  {draft.typeEnabled ? (
-                    <Input
-                      aria-label="Expected content type"
-                      placeholder="application/json"
-                      value={draft.contentType}
-                      maxLength={256}
-                      disabled={disabled}
-                      onChange={(event) =>
-                        setDraft({ ...draft, contentType: event.target.value })
-                      }
-                    />
-                  ) : null}
-                  <label className="hook-checkbox">
-                    <Checkbox
-                      checked={draft.bodyEnabled}
-                      disabled={disabled}
-                      onCheckedChange={(checked) =>
-                        setDraft({ ...draft, bodyEnabled: Boolean(checked) })
-                      }
-                    />
-                    Require text in the response body
-                  </label>
-                  {draft.bodyEnabled ? (
-                    <Textarea
-                      aria-label="Required response text"
-                      placeholder="Expected text marker"
-                      value={draft.body}
-                      maxLength={1024}
-                      disabled={disabled}
-                      onChange={(event) =>
-                        setDraft({ ...draft, body: event.target.value })
-                      }
-                    />
-                  ) : null}
-                  <label className="hook-checkbox">
-                    <Checkbox
-                      checked={draft.locationEnabled}
-                      disabled={disabled}
-                      onCheckedChange={(checked) =>
-                        setDraft({
-                          ...draft,
-                          locationEnabled: Boolean(checked),
-                        })
-                      }
-                    />
-                    Require a redirect destination
-                  </label>
-                  {draft.locationEnabled ? (
-                    <>
-                      <Input
-                        aria-label="Expected redirect URL"
-                        type="url"
-                        value={draft.location}
-                        maxLength={MONITOR_LIMITS.URL_BYTES}
+                  <fieldset className="monitor-assertions">
+                    <legend>Response checks</legend>
+                    <p className="hook-muted">
+                      Body checks require GET. Redirect checks require explicit
+                      3xx statuses.
+                    </p>
+                    <label className="hook-checkbox">
+                      <Checkbox
+                        checked={draft.typeEnabled}
                         disabled={disabled}
-                        placeholder="https://example.com/destination"
-                        onChange={(event) =>
-                          setDraft({ ...draft, location: event.target.value })
+                        onCheckedChange={(checked) =>
+                          setDraft({ ...draft, typeEnabled: Boolean(checked) })
                         }
                       />
-                      <label className="hook-checkbox">
-                        <Checkbox
-                          checked={draft.ignoreQuery}
+                      Require a content type
+                    </label>
+                    {draft.typeEnabled ? (
+                      <Input
+                        aria-label="Expected content type"
+                        placeholder="application/json"
+                        value={draft.contentType}
+                        maxLength={256}
+                        disabled={disabled}
+                        onChange={(event) =>
+                          setDraft({
+                            ...draft,
+                            contentType: event.target.value,
+                          })
+                        }
+                      />
+                    ) : null}
+                    <label className="hook-checkbox">
+                      <Checkbox
+                        checked={draft.bodyEnabled}
+                        disabled={disabled}
+                        onCheckedChange={(checked) =>
+                          setDraft({ ...draft, bodyEnabled: Boolean(checked) })
+                        }
+                      />
+                      Require text in the response body
+                    </label>
+                    {draft.bodyEnabled ? (
+                      <Textarea
+                        aria-label="Required response text"
+                        placeholder="Expected text marker"
+                        value={draft.body}
+                        maxLength={1024}
+                        disabled={disabled}
+                        onChange={(event) =>
+                          setDraft({ ...draft, body: event.target.value })
+                        }
+                      />
+                    ) : null}
+                    <label className="hook-checkbox">
+                      <Checkbox
+                        checked={draft.locationEnabled}
+                        disabled={disabled}
+                        onCheckedChange={(checked) =>
+                          setDraft({
+                            ...draft,
+                            locationEnabled: Boolean(checked),
+                          })
+                        }
+                      />
+                      Require a redirect destination
+                    </label>
+                    {draft.locationEnabled ? (
+                      <>
+                        <Input
+                          aria-label="Expected redirect URL"
+                          type="url"
+                          value={draft.location}
+                          maxLength={MONITOR_LIMITS.URL_BYTES}
                           disabled={disabled}
-                          onCheckedChange={(checked) =>
-                            setDraft({
-                              ...draft,
-                              ignoreQuery: Boolean(checked),
-                            })
+                          placeholder="https://example.com/destination"
+                          onChange={(event) =>
+                            setDraft({ ...draft, location: event.target.value })
                           }
                         />
-                        Ignore the redirect's query string
-                      </label>
-                    </>
-                  ) : null}
-                  <label className="hook-checkbox">
-                    <Checkbox
-                      checked={draft.jsonEnabled}
-                      disabled={disabled}
-                      onCheckedChange={(checked) =>
-                        setDraft({ ...draft, jsonEnabled: Boolean(checked) })
-                      }
-                    />
-                    Require JSON fields
-                  </label>
-                  {draft.jsonEnabled ? (
-                    <>
-                      <p className="hook-muted">
-                        Match a subset of the response object. Add nested
-                        objects or arrays without editing a JSON document. Extra
-                        response properties are allowed.
-                      </p>
-                      <JsonFieldsEditor
-                        fields={draft.json}
+                        <label className="hook-checkbox">
+                          <Checkbox
+                            checked={draft.ignoreQuery}
+                            disabled={disabled}
+                            onCheckedChange={(checked) =>
+                              setDraft({
+                                ...draft,
+                                ignoreQuery: Boolean(checked),
+                              })
+                            }
+                          />
+                          Ignore the redirect's query string
+                        </label>
+                      </>
+                    ) : null}
+                    <label className="hook-checkbox">
+                      <Checkbox
+                        checked={draft.jsonEnabled}
                         disabled={disabled}
-                        onChange={(json) => setDraft({ ...draft, json })}
+                        onCheckedChange={(checked) =>
+                          setDraft({ ...draft, jsonEnabled: Boolean(checked) })
+                        }
                       />
-                    </>
-                  ) : null}
-                </fieldset>
+                      Require JSON fields
+                    </label>
+                    {draft.jsonEnabled ? (
+                      <>
+                        <p className="hook-muted">
+                          Match a subset of the response object. Add nested
+                          objects or arrays without editing a JSON document.
+                          Extra response properties are allowed.
+                        </p>
+                        <JsonFieldsEditor
+                          fields={draft.json}
+                          disabled={disabled}
+                          onChange={(json) => setDraft({ ...draft, json })}
+                        />
+                      </>
+                    ) : null}
+                  </fieldset>
+                </Disclosure>
               </>
             )}
             <div className="hook-actions">
-              <Button
-                type="button"
-                variant="ghost"
-                disabled={busy}
-                onClick={() => (dirty ? setReload(true) : void loadSaved())}
-              >
-                Load saved configuration
-              </Button>
+              {targetId || defaults || error ? (
+                <Button
+                  type="button"
+                  variant="ghost"
+                  disabled={busy}
+                  onClick={() => (dirty ? setReload(true) : void loadSaved())}
+                >
+                  Load saved configuration
+                </Button>
+              ) : null}
               <Button
                 type="button"
                 variant="outline"

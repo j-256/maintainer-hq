@@ -4,6 +4,8 @@ import {
   monitorConnectionInput,
   monitorConnectionFields,
   monitorConnectionSaveInput,
+  monitorProviderCheckInput,
+  type MonitorProviderCheck,
   monitorTargetInput,
   monitorTargetsInput,
   monitorIncidentInput,
@@ -114,6 +116,40 @@ export class MonitoringService {
     const { workspaceId } = workspaceInput.parse(input);
     await authorizeOperator(this.context, workspaceId, CAPABILITY.ADMIN);
     return monitorProviderReferences(this.context.env, workspaceId);
+  }
+  async checkProvider(input: unknown): Promise<MonitorProviderCheck> {
+    const { workspaceId, providerRef } = monitorProviderCheckInput.parse(input);
+    const revision = await authorizeOperator(
+      this.context,
+      workspaceId,
+      CAPABILITY.ADMIN,
+    );
+    const provider = await monitorProvider(
+      this.context.env,
+      workspaceId,
+      providerRef,
+    );
+    const { result, capabilities } = await callMonitorProvider(
+      provider,
+      "snapshot",
+      workspaceId,
+    );
+    if (
+      revision !==
+      (await authorizeOperator(this.context, workspaceId, CAPABILITY.ADMIN))
+    )
+      throw new DomainError(
+        "revision_conflict",
+        "Workspace access changed during the check. Check access again.",
+        409,
+      );
+    return {
+      readAt: result.readAt,
+      targetCount: result.configuration?.targetCount ?? 0,
+      runtimeConfigured: result.runtimeConfigured,
+      enabled: result.enabled,
+      capabilities,
+    };
   }
   async save(input: unknown) {
     const { workspaceId, connectionId, revision, connection } =

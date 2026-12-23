@@ -31,6 +31,7 @@ const transportInput = {
   reportedAt: "2026-01-01T00:00:01.000Z",
 };
 const attentionInputs = {
+  monitoring_provider_check: { workspaceId: "alpha", providerRef: "primary" },
   repository_coverage: { workspaceId: "alpha", repositoryId: "repo" },
   repository_coverage_get: { workspaceId: "alpha", repositoryId: "repo" },
   projects_organize_plan: {

@@ -10,7 +10,7 @@ import {
   Plus,
   RefreshCw,
   Settings2,
-  Shield,
+  FolderGit2,
 } from "lucide-react";
 import { CAPABILITY, type Snapshot } from "../shared/domain";
 import {
@@ -68,6 +68,12 @@ import {
 import { MonitoringProbe } from "./monitoring-probe";
 import { MonitoringConfigurationEditor } from "./monitoring-editor";
 import { MonitoringConnectionEditor } from "./monitoring-connection";
+import {
+  monitoringAccessIssue,
+  MonitoringSetupHelp,
+  SETUP_REQUEST,
+  useMonitorProviders,
+} from "./monitoring-setup";
 import { MonitoringReview } from "./monitoring-review";
 import {
   MonitoringIncidentDetail,
@@ -119,6 +125,7 @@ function MonitoringSummary({
       {!data.runtimeConfigured || !data.enabled ? (
         <p className="hook-signal-alert">
           {!data.runtimeConfigured ? "Scheduled checks are not configured." : "Scheduled checks are disabled."}
+          {" "}Ask the deployment owner to enable scheduling in Endpoint Monitor.
         </p>
       ) : null}
       <Disclosure title="Schedule and evidence details" icon={Clock3}>
@@ -205,12 +212,18 @@ function MonitoringTargets({
         signal,
       ),
     staleTime: MONITOR_LIMITS.REFRESH_MS,
+    refetchOnMount: "always",
     refetchInterval: cursor ? false : MONITOR_LIMITS.REFRESH_MS,
     retry: false,
     enabled: searchReady,
   });
-  const data = query.data?.result;
-  const canProbe = snapshot.capabilities.includes(CAPABILITY.OPERATE) && Boolean(query.data?.capabilities.includes("probe"));
+  const data = monitoringAccessIssue(query.error) ? undefined : query.data?.result;
+  const canProbe = !query.isError && snapshot.capabilities.includes(CAPABILITY.OPERATE) &&
+    Boolean(query.data?.capabilities.includes("probe"));
+  const repositoryLabels = new Map(query.data?.repositoryLinks.map((link) => {
+    const count = link.repositoryIds.length;
+    return [link.resourceKey, count ? count + (count === 1 ? " repository" : " repositories") : "No repository linked"];
+  }));
   const items =
     data?.items.filter((target) =>
       monitorTargetStatusMatches(target.evidence, status, now),
@@ -223,6 +236,27 @@ function MonitoringTargets({
       setCursors([null]);
     }
   }
+  if (!filtered && !cursor && !query.isError && data && !data.items.length && !data.nextCursor)
+    return (
+      <section className="monitor-setup">
+        <h2>No targets configured</h2>
+        <p>{canConfigure
+          ? "Review a public health URL, then link the target to its repository to see scheduled results."
+          : snapshot.capabilities.includes(CAPABILITY.OPERATE)
+            ? "Ask the deployment owner for configure permission to add a target."
+            : "Ask a workspace operator with configure permission to add a target."}</p>
+        <div className="hook-actions">
+          {canConfigure ? (
+            <Button onClick={() => onEdit(":new")}>
+              <Plus aria-hidden="true" /> Add first target
+            </Button>
+          ) : null}
+          <Button variant="ghost" disabled={query.isFetching} onClick={refresh}>
+            <RefreshCw aria-hidden="true" /> Refresh targets
+          </Button>
+        </div>
+      </section>
+    );
   return (
     <section className="hook-section" aria-labelledby="monitor-targets-title">
       <div className="hook-section-heading">
@@ -264,6 +298,10 @@ function MonitoringTargets({
                 <div className="monitor-target-identity">
                   <h3><button className="monitor-target-name" onClick={() => onInspect(target.id)}>{target.id}</button></h3>
                   <p className="monitor-private-url">{target.url}</p>
+                  <p className="monitor-linked">
+                    <FolderGit2 size={14} aria-hidden="true" />
+                    {repositoryLabels.get(target.id) ?? "Repository links unavailable"}
+                  </p>
                 </div>
                 <div className="monitor-target-evidence">
                   <MonitorEvidence evidence={target.evidence} />
@@ -278,7 +316,7 @@ function MonitoringTargets({
                     allowed={canProbe && Boolean(data.configuration)}
                     canOperate={snapshot.capabilities.includes(CAPABILITY.OPERATE)}
                   />
-                  {canConfigure ? <Button variant="ghost" onClick={() => onEdit(target.id)}>Edit</Button> : null}
+                  {canConfigure && !query.isError ? <Button variant="ghost" onClick={() => onEdit(target.id)}>Edit</Button> : null}
                 </div>
               </article>
             ))}
@@ -286,18 +324,8 @@ function MonitoringTargets({
           {!items.length ? (
             <div className="hook-empty">
               <Activity size={28} aria-hidden="true" />
-              <h3>
-                {filtered
-                  ? "No matching targets in this scan."
-                  : "No targets configured"}
-              </h3>
-              <p>
-                {filtered
-                  ? "Try another search or evidence filter. Continue to the next page when more targets remain."
-                  : canConfigure
-                    ? "Add a target to define its endpoint and response checks. You will review the change before it is saved to the provider."
-                    : "A maintainer with provider configuration access can add targets. This is an empty configuration, not a health result."}
-              </p>
+              <h3>No matching targets in this scan.</h3>
+              <p>Try another search or evidence filter. Continue to the next page when more targets remain.</p>
             </div>
           ) : null}
           <MonitorTargetScanNote
@@ -371,8 +399,11 @@ function MonitoringTargetDetail({
       ),
     retry: false,
   });
-  const data = query.data?.result;
+  const data = monitoringAccessIssue(query.error) ? undefined : query.data?.result;
   const target = data?.items[0];
+  const linkedIds = query.data?.repositoryLinks.find(
+    (value) => value.resourceKey === targetId,
+  )?.repositoryIds ?? [];
   const canConfigure =
     snapshot.capabilities.includes(CAPABILITY.OPERATE) &&
     query.data?.capabilities.includes("configure");
@@ -457,14 +488,19 @@ function MonitoringTargetDetail({
                   ? " " + target.evidence.errorCode + "."
                   : ""}
               </p>
-              <RelatedRepositoryLinks
-                snapshot={snapshot}
-                ids={
-                  query.data!.repositoryLinks.find(
-                    (value) => value.resourceKey === targetId,
-                  )?.repositoryIds ?? []
-                }
-              />
+              {linkedIds.length ? (
+                <RelatedRepositoryLinks snapshot={snapshot} ids={linkedIds} />
+              ) : snapshot.capabilities.includes(CAPABILITY.EDIT) && !query.isError ? (
+                <div className="monitor-setup-help">
+                  <p>Link this target to show scheduled checks on its repository.</p>
+                  <Button variant="outline" disabled={busy} onClick={(event) => {
+                    linkButton.current = event.currentTarget;
+                    setLinking(true);
+                  }}>
+                    <FolderGit2 aria-hidden="true" /> Link repository
+                  </Button>
+                </div>
+              ) : null}
             </>
           ) : data ? (
             <p className="hook-notice">
@@ -638,7 +674,11 @@ function MonitoringWorkspace({ snapshot }: { snapshot: Snapshot }) {
         signal,
       ),
   });
-  const connectionId = params.get("connection") ?? connections.data?.[0]?.id;
+  const firstRun = connections.isSuccess && !connections.data.length;
+  const providers = useMonitorProviders(workspaceId, firstRun && canAdmin);
+  const connectionId = params.get("connection") ??
+    connections.data?.find((item) => item.enabled && item.available)?.id ??
+    connections.data?.[0]?.id;
   const selected = connections.data?.find((value) => value.id === connectionId);
   const active = Boolean(selected?.enabled && selected.available);
   const view = VIEWS.find((value) => value === params.get("view")) ?? "targets";
@@ -666,9 +706,13 @@ function MonitoringWorkspace({ snapshot }: { snapshot: Snapshot }) {
         signal,
       ),
     enabled: active && view !== "history",
+    retry: false,
     staleTime: MONITOR_LIMITS.REFRESH_MS,
     refetchInterval: MONITOR_LIMITS.REFRESH_MS,
   });
+  const accessIssue = monitoringAccessIssue(summary.error);
+  const noTargets =
+    view === "targets" && summary.isSuccess && !summary.data.result.configuration?.targetCount;
   const canConfigure =
     snapshot.capabilities.includes(CAPABILITY.OPERATE) &&
     Boolean(summary.data?.capabilities.includes("configure")) &&
@@ -683,6 +727,12 @@ function MonitoringWorkspace({ snapshot }: { snapshot: Snapshot }) {
     }
     setParams(next);
   }
+  const evidence = summary.data && !accessIssue ? (
+    <MonitoringSummary
+      data={summary.data.result}
+      onIncidents={() => navigate({ view: "incidents", status: "open", target: null })}
+    />
+  ) : null;
   function rememberFocus() {
     focus.current = document.activeElement as HTMLElement | null;
   }
@@ -699,7 +749,7 @@ function MonitoringWorkspace({ snapshot }: { snapshot: Snapshot }) {
           </h1>
         </div>
         <div className="hook-actions">
-          {active && canConfigure ? (
+          {active && canConfigure && !noTargets ? (
             <Button onClick={() => {
               rememberFocus();
               setEditingTarget(":new");
@@ -752,34 +802,42 @@ function MonitoringWorkspace({ snapshot }: { snapshot: Snapshot }) {
       {connections.isPending ? (
         <p role="status">Loading monitoring connections...</p>
       ) : null}
-      {connections.data?.length === 0 ? (
-        <div className="hook-empty">
-          <Monitor size={32} aria-hidden="true" />
-          <h2>Monitoring is not connected</h2>
+      {firstRun ? (
+        <section className="monitor-setup">
+          <h2>Monitor your endpoints</h2>
           <p>
-            Connect Endpoint Monitor to inspect targets, checks, and incidents.
+            See scheduled checks and incidents alongside the repositories they affect.
+            Connect Endpoint Monitor to see existing targets or add a public URL.
           </p>
-          {!canAdmin ? <p>Ask a workspace owner to add a connection.</p> : null}
-          {canAdmin ? (
-            <Button
-              onClick={() => {
-                rememberFocus();
-                setEditingConnection(":new");
-              }}
-            >
-              <Plus size={16} aria-hidden="true" /> Connect Endpoint Monitor
+          {!canAdmin ? (
+            <p>Ask a workspace owner to connect Endpoint Monitor.</p>
+          ) : providers.isPending ? (
+            <p role="status">Looking for approved providers...</p>
+          ) : providers.error ? (
+            <>
+              <MonitorError error={providers.error} />
+              <Button variant="outline" disabled={providers.isFetching}
+                onClick={() => void providers.refetch()}>Retry loading providers</Button>
+            </>
+          ) : providers.data.some((item) => item.available) ? (
+            <Button onClick={() => {
+              rememberFocus();
+              setEditingConnection(":new");
+            }}>
+              <Plus aria-hidden="true" /> Connect Endpoint Monitor
             </Button>
-          ) : null}
-        </div>
-      ) : null}
-      {connections.data?.length === 0 ? (
-        <Disclosure title="Connection requirements" icon={Shield}>
-          <p>
-            The deployment owner provisions a workspace-scoped credential and
-            private binding. Connecting a provider does not add targets or
-            enable probes.
-          </p>
-        </Disclosure>
+          ) : (
+            <>
+              <h3>{providers.data.length ? "Private binding unavailable" : "No approved provider"}</h3>
+              <MonitoringSetupHelp workspaceId={workspaceId} request={SETUP_REQUEST}>
+                <Button size="sm" disabled={providers.isFetching}
+                  onClick={() => void providers.refetch()}>
+                  <RefreshCw aria-hidden="true" /> Check again
+                </Button>
+              </MonitoringSetupHelp>
+            </>
+          )}
+        </section>
       ) : null}
       {connections.data?.length ? (
         <div className="hook-connection-bar">
@@ -816,9 +874,13 @@ function MonitoringWorkspace({ snapshot }: { snapshot: Snapshot }) {
               <Badge variant="outline">
                 {!selected.enabled
                   ? "Disabled in HQ"
-                  : selected.available
-                    ? "Configured"
-                    : "Provider unavailable"}
+                  : !selected.available
+                    ? "Provider unavailable"
+                    : view === "history"
+                      ? "Enabled in HQ"
+                      : summary.isError
+                        ? "Read failed"
+                        : summary.isPending ? "Checking access" : "Access verified"}
               </Badge>
               {canAdmin ? (
                 <Button
@@ -842,7 +904,7 @@ function MonitoringWorkspace({ snapshot }: { snapshot: Snapshot }) {
           )}
         </div>
       ) : null}
-      <nav className="hook-views" aria-label="Monitoring views">
+      {connections.data?.length ? <nav className="hook-views" aria-label="Monitoring views">
         {VIEWS.map((value) => (
           <Button
             key={value}
@@ -859,8 +921,8 @@ function MonitoringWorkspace({ snapshot }: { snapshot: Snapshot }) {
                 : "Incidents"}
           </Button>
         ))}
-      </nav>
-      {view === "history" ? (
+      </nav> : null}
+      {view === "history" && connections.data?.length ? (
         <MonitoringHistory
           snapshot={snapshot}
           onReceipt={(id) => {
@@ -872,28 +934,37 @@ function MonitoringWorkspace({ snapshot }: { snapshot: Snapshot }) {
         active ? (
           <>
             {summary.error ? (
-              <>
-                <MonitorError error={summary.error} />
-                <Button
-                  variant="outline"
-                  disabled={summary.isFetching}
-                  onClick={() => void summary.refetch()}
-                >
-                  Retry provider summary
-                </Button>
-              </>
+              <section className="monitor-setup">
+                {accessIssue ? (
+                  <>
+                    <h2>Endpoint Monitor access needs attention</h2>
+                    <p role="alert">{summary.error.message} Scheduled health is unknown.</p>
+                    <MonitoringSetupHelp workspaceId={workspaceId} request={accessIssue} />
+                  </>
+                ) : (
+                  <>
+                    <MonitorError error={summary.error} />
+                    {summary.data ? <p>Showing the last successful read. Retry for updated evidence.</p> : null}
+                  </>
+                )}
+                <div className="hook-actions">
+                  <Button variant="outline" disabled={summary.isFetching}
+                    onClick={() => void summary.refetch()}>
+                    <RefreshCw aria-hidden="true" /> Retry provider summary
+                  </Button>
+                  {canAdmin && accessIssue ? (
+                    <Button variant="ghost" onClick={() => {
+                      rememberFocus();
+                      setEditingConnection(selected.id);
+                    }}>Review connection</Button>
+                  ) : null}
+                </div>
+              </section>
             ) : null}
             {summary.isPending ? (
               <p role="status">Reading provider evidence...</p>
-            ) : summary.data ? (
-              <MonitoringSummary
-                data={summary.data.result}
-                onIncidents={() =>
-                  navigate({ view: "incidents", status: "open", target: null })
-                }
-              />
-            ) : null}
-            {view === "targets" ? (
+            ) : noTargets ? null : evidence}
+            {summary.isPending || accessIssue ? null : view === "targets" ? (
               <MonitoringTargets
                 key={selected.id + "/" + selected.revision}
                 snapshot={snapshot}
@@ -926,20 +997,34 @@ function MonitoringWorkspace({ snapshot }: { snapshot: Snapshot }) {
                 }}
               />
             )}
+            {noTargets ? evidence : null}
           </>
         ) : (
-          <div className="hook-empty">
+          <div className="monitor-setup">
             <h2>
               {selected.enabled
                 ? "Provider connection unavailable"
                 : "This HQ connection is disabled"}
             </h2>
-            <p>
-              No new reads or changes will be sent through this connection.
-              Endpoint Monitor's own probes and notifications are not stopped by
-              this setting. Previously submitted operation receipts remain under
-              Operations.
-            </p>
+            {selected.enabled ? (
+              <>
+                <MonitoringSetupHelp workspaceId={workspaceId} request={SETUP_REQUEST} />
+                <Button variant="outline" disabled={connections.isFetching}
+                  onClick={() => void connections.refetch()}>Check again</Button>
+              </>
+            ) : (
+              <p>
+                {canAdmin ? "Enable this connection in settings" : "Ask a workspace owner to enable this connection"}
+                {" "}to resume reads and actions in HQ. Endpoint Monitor keeps running.
+                Find previous receipts in Operations.
+              </p>
+            )}
+            {canAdmin ? (
+              <Button onClick={() => {
+                rememberFocus();
+                setEditingConnection(selected.id);
+              }}>Review connection</Button>
+            ) : null}
           </div>
         )
       ) : null}
@@ -954,13 +1039,16 @@ function MonitoringWorkspace({ snapshot }: { snapshot: Snapshot }) {
           onClose={() => setEditingConnection(null)}
           onSaved={(value) => {
             setNotice(
-              "Connection saved. Provider target and runtime configuration is unchanged.",
+              "Connection saved. Endpoint Monitor settings are unchanged.",
             );
-            navigate({ connection: value.id });
+            navigate({
+              connection: value.id, view: "targets", target: null,
+              incident: null, review: null, status: null,
+            });
           }}
         />
       ) : null}
-      {active &&
+      {active && !summary.isPending && !accessIssue &&
       selected &&
       targetId &&
       view === "targets" &&
@@ -992,7 +1080,7 @@ function MonitoringWorkspace({ snapshot }: { snapshot: Snapshot }) {
           onReceipt={receipt}
         />
       ) : null}
-      {active && selected && incidentId && !planId ? (
+      {active && !summary.isPending && !accessIssue && selected && incidentId && !planId ? (
         <MonitoringIncidentDetail
           key={selected.id + "/" + incidentId}
           snapshot={snapshot}
@@ -1010,6 +1098,9 @@ function MonitoringWorkspace({ snapshot }: { snapshot: Snapshot }) {
           planId={planId}
           returnFocus={focus.current}
           onClose={() => navigate({ review: null })}
+          onViewTarget={(connection, target) => navigate({
+            connection, target, view: "targets", review: null, incident: null, status: null,
+          })}
         />
       ) : null}
     </div>

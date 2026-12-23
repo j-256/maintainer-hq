@@ -9,6 +9,7 @@ globalThis.fetch = async (url, init) => {
   assert.ok(
     [
       "goal_sync",
+      "monitoring_provider_check",
       "repository_coverage",
       "repository_coverage_get",
       "workspace_pulls",

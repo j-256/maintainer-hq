@@ -353,6 +353,9 @@ export class WorkspaceService {
   monitoringProviders(input: unknown) {
     return new MonitoringService(this).providers(input);
   }
+  monitoringProviderCheck(input: unknown) {
+    return new MonitoringService(this).checkProvider(input);
+  }
   monitoringConnectionSave(input: unknown) {
     return new MonitoringService(this).save(input);
   }

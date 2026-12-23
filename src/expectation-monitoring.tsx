@@ -36,6 +36,7 @@ import {
   MonitorCheckTimes,
   MonitorExecution,
 } from "./monitoring-evidence";
+import { monitoringAccessIssue, MonitoringSetupHelp } from "./monitoring-setup";
 import { MonitorError } from "./monitoring-components";
 import {
   ResolutionDialog,
@@ -90,7 +91,8 @@ function MonitoringResolutionContent({
   });
   const connectionId =
     params.get("connection") ??
-    connections.data?.find((item) => item.enabled && item.available)?.id;
+    connections.data?.find((item) => item.enabled && item.available)?.id ??
+    connections.data?.[0]?.id;
   const selected = connections.data?.find((item) => item.id === connectionId);
   const active = Boolean(selected?.enabled && selected.available);
   const targetId = params.get("monitorTarget");
@@ -113,6 +115,7 @@ function MonitoringResolutionContent({
     enabled: active && !targetId && !reviewId,
     retry: false,
   });
+  const accessIssue = monitoringAccessIssue(runtime.error);
   const inventory = useQuery({
     queryKey: [
       "monitoring",
@@ -144,7 +147,8 @@ function MonitoringResolutionContent({
         },
         signal,
       ),
-    enabled: active && !targetId && !reviewId && searchReady,
+    enabled:
+      active && !targetId && !reviewId && searchReady && !runtime.isPending && !accessIssue,
     retry: false,
   });
   const coverage = useResolutionCoverage(repository, snapshot);
@@ -163,7 +167,9 @@ function MonitoringResolutionContent({
       .filter((item) => monitorTargetStatusMatches(item.evidence, status, now))
       .sort((a, b) => Number(linked(b.id)) - Number(linked(a.id))) ?? [];
   const configure =
-    canOperate && Boolean(runtime.data?.capabilities.includes("configure"));
+    canOperate &&
+    !runtime.isError &&
+    Boolean(runtime.data?.capabilities.includes("configure"));
   async function refresh(check = false) {
     if (!check) setCursors([null]);
     setBusy(true);
@@ -312,7 +318,20 @@ function MonitoringResolutionContent({
         ) : !active ? (
           <p>A workspace owner needs to configure monitoring access.</p>
         ) : null}
-        {active ? (
+        {active && accessIssue ? (
+          <>
+            <MonitorError error={runtime.error} />
+            <MonitoringSetupHelp workspaceId={workspaceId} request={accessIssue}>
+              <Button
+                variant="outline"
+                disabled={runtime.isFetching}
+                onClick={() => void runtime.refetch()}
+              >
+                Retry provider summary
+              </Button>
+            </MonitoringSetupHelp>
+          </>
+        ) : active ? (
           <>
             <div className="resolution-actions">
               <Button
@@ -350,7 +369,7 @@ function MonitoringResolutionContent({
               <p role="status">Reading scheduler and permissions...</p>
             ) : null}
             {runtime.error ? <MonitorError error={runtime.error} /> : null}
-            {runtime.data && !configure ? (
+            {runtime.data && !runtime.isError && !configure ? (
               <p>
                 {canOperate
                   ? "The provider credential permits reading but cannot change monitoring configuration."

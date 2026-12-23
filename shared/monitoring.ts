@@ -9,6 +9,7 @@ export const MONITOR_LIMITS = Object.freeze({
   PROVIDERS: 20,
   PAGE_SIZE: 50,
   TARGETS: 1000,
+  TARGET_ID_LENGTH: 64,
   TARGET_SCAN_PAGES: 3,
   TARGET_SCAN_MS: 15000,
   TARGET_SEARCH_LENGTH: 160,
@@ -204,6 +205,16 @@ export const monitorMetadataSchema = z
     updatedWorkspace: monitorIdentity,
   })
   .strict();
+export const monitorProviderCheckInput = workspaceInput
+  .extend({ providerRef: idSchema })
+  .strict();
+export type MonitorProviderCheck = {
+  readAt: string;
+  targetCount: number;
+  runtimeConfigured: boolean;
+  enabled: boolean | null;
+  capabilities: (typeof MONITOR_CAPABILITIES)[number][];
+};
 export const monitorConnectionInput = workspaceInput
   .extend({ connectionId: idSchema })
   .strict();
