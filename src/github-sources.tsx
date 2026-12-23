@@ -970,6 +970,16 @@ export function GitHubSources({ snapshot }: { snapshot: Snapshot }) {
           Connect GitHub
         </Button>
       </div>
+      {snapshot.capabilities.includes(CAPABILITY.ADMIN) &&
+      snapshot.capabilities.includes(CAPABILITY.EDIT) &&
+      !appEditing ? (
+        <Link
+          className="quiet-link"
+          to={"/overview?connect=1&workspace=" + snapshot.workspace.id}
+        >
+          Import repositories from GitHub
+        </Link>
+      ) : null}
       <nav
         className="filter-tabs github-settings-tabs"
         aria-label="GitHub evidence views"

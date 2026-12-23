@@ -64,6 +64,7 @@ const QUERY_TOPICS: Record<string, readonly PushTopic[]> = {
   ],
   "github-refreshes": ["sources", "access"],
   "github-refresh": ["sources", "access"],
+  "github-accounts": ["workspace", "sources", "access"],
   "github-credentials": ["workspace", "sources", "access"],
   "github-apps": ["workspace", "sources", "access"],
   "github-coverage": ["workspace", "sources", "access"],

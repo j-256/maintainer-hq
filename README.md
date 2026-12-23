@@ -8,7 +8,7 @@ HQ is self-hosted. The maintainer's installation is private. To run your own, st
 
 ## Documentation
 
-- [Create your first project](docs/getting-started.md)
+- [Import GitHub repositories or create your first project](docs/getting-started.md)
 - [See what needs attention](docs/overview.md)
 - [Find a task in the documentation](https://docs.hq.lasers.app) or [browse the guides in this checkout](docs/index.md)
 

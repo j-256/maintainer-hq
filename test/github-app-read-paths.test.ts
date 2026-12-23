@@ -80,6 +80,7 @@ beforeEach(async () => {
           description: "Project",
           isArchived: false,
           isPrivate: true,
+          isFork: false,
         };
         return Response.json({
           data: body.query.includes("FleetCatalog")
@@ -280,6 +281,70 @@ describe.each(["token", "app"] as const)(
         ).toBe(true);
       },
     );
+    it("discovers only approved repositories from an empty source and activates it on Apply", async () => {
+      evidenceMode = "fleet";
+      outsideCatalog = mode === "app";
+      const scope = {
+        workspaceId: "alpha",
+        sourceId: "bootstrap",
+        sourceRevision: 1,
+      };
+      await fixture.operator.githubSourceEnroll({
+        workspaceId: "alpha",
+        sourceId: scope.sourceId,
+        source: {
+          name: "Account",
+          enabled: false,
+          freshnessMinutes: 30,
+          repositoryIds: [],
+          credentialRef: mode === "app" ? "grant-a" : "legacy",
+          refreshIntervalMinutes: 15,
+        },
+      });
+      const scan = await fixture.operator.fleetAccountScan({
+        ...scope,
+        owner: "example",
+      });
+      expect(scan.grantLimited).toBe(mode === "app");
+      expect(scan.candidates.map((item) => item.provider?.fullName)).toEqual([
+        "example/project",
+      ]);
+      const plan = await fixture.operator.fleetReconciliationPlan({
+        ...scope,
+        reviewId: crypto.randomUUID(),
+        account: {
+          mode: "review",
+          owner: "example",
+          policyRevision: 0,
+          scanId: scan.scanId,
+        },
+        selections: [
+          {
+            githubId: "node-project",
+            fullName: "example/project",
+            lifecycle: "active",
+            repositoryId,
+            revision: 1,
+            classification: null,
+            projectId: null,
+            projectRevision: null,
+            collect: true,
+          },
+        ],
+      });
+      expect(plan.state).toBe("ready");
+      await fixture.operator.fleetReconciliationApply({
+        workspaceId: "alpha",
+        planId: plan.planId,
+        fingerprint: plan.fingerprint,
+      });
+      expect(
+        await fixture.operator.githubSourceGet({
+          workspaceId: "alpha",
+          sourceId: scope.sourceId,
+        }),
+      ).toMatchObject({ enabled: true, repositoryIds: [repositoryId] });
+    });
     it("captures per-target authority in a fleet identity review", async () => {
       evidenceMode = "fleet";
       const review = await fixture.operator.fleetReconciliationPlan({

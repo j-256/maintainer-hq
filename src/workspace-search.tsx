@@ -120,6 +120,12 @@ export default function WorkspaceSearch({
         { enroll: "1" },
         "add discover GitHub repository",
       ),
+      task(
+        "Connect GitHub",
+        "/overview",
+        { connect: "1" },
+        "import all repositories account organization",
+      ),
     );
   const needle = text.toLowerCase().trim();
   const resources = query.error

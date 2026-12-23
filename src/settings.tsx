@@ -78,6 +78,26 @@ function SettingsHome({ snapshot }: { snapshot: Snapshot }) {
   const callbackWorkspace =
     callback.get("githubAppWorkspace") ?? snapshot.workspace.id;
   const callbackAttempt = callback.get("githubAppAttempt");
+  let accountOwner: string | null = null;
+  if (callbackOutcome && callbackAttempt) {
+    try {
+      accountOwner = sessionStorage.getItem(
+        "hq.account.registration." + callbackWorkspace + "." + callbackAttempt,
+      );
+    } catch {
+      accountOwner = null;
+    }
+  }
+  const accountReturn =
+    accountOwner && callbackAttempt
+      ? "/overview?" +
+        new URLSearchParams({
+          workspace: callbackWorkspace,
+          connect: "1",
+          owner: accountOwner,
+          githubAppAttempt: callbackAttempt,
+        })
+      : null;
   const alertReturn =
     callbackOutcome &&
     alertRegistrationReturn(callbackWorkspace, callbackAttempt);
@@ -109,11 +129,17 @@ function SettingsHome({ snapshot }: { snapshot: Snapshot }) {
           </p>
           <Link
             className="quiet-link"
-            to={alertReturn || "/settings/github?" + callbackQuery.toString()}
+            to={
+              accountReturn ||
+              alertReturn ||
+              "/settings/github?" + callbackQuery.toString()
+            }
           >
-            {alertReturn
-              ? "Resume alert access setup"
-              : "Inspect App registration"}
+            {accountReturn
+              ? "Resume GitHub import"
+              : alertReturn
+                ? "Resume alert access setup"
+                : "Inspect App registration"}
           </Link>
         </section>
       ) : null}

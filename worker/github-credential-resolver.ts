@@ -78,6 +78,7 @@ function baseFence(
     workspaceId: request.workspaceId,
     connectionId: request.connectionId,
     connectionRevision: request.connectionRevision,
+    ...(request.emptyDiscovery ? { emptyDiscovery: true as const } : {}),
     connectionKind:
       request.connectionKind ??
       (request.capability === GITHUB_CAPABILITY.CONFIGURATION_READ ||
@@ -123,6 +124,24 @@ function localFenceSql(
       fence.repositoryFullName,
       fence.repositoryId,
       fence.repositoryFullName,
+    );
+  } else if (fence.emptyDiscovery) {
+    if (
+      configuration ||
+      fence.kind !== "app" ||
+      fence.repositoryId !== null ||
+      fence.binding.kind !== "actor" ||
+      fence.capability !== GITHUB_CAPABILITY.COLLECTION ||
+      fence.actorCapability !== CAPABILITY.ADMIN
+    )
+      add("0");
+    add(
+      `EXISTS(SELECT 1 FROM connections s WHERE s.workspace_id=? AND s.id=? AND s.revision=? AND s.enabled=0 AND s.provider='github' AND s.credential_ref=?
+        AND NOT EXISTS(SELECT 1 FROM source_repositories sr WHERE sr.workspace_id=s.workspace_id AND sr.source_id=s.id))`,
+      fence.workspaceId,
+      fence.connectionId,
+      fence.connectionRevision,
+      reference,
     );
   } else if (!admission) {
     add(
@@ -787,6 +806,7 @@ export async function resolveGitHubDiscoveryAuthority(
     | "reference"
     | "connectionId"
     | "connectionRevision"
+    | "emptyDiscovery"
     | "binding"
   >,
 ): Promise<GitHubDiscoveryAuthority> {

@@ -12,7 +12,7 @@ export const RELEASE_LIMITS = Object.freeze({
   HOOK_BINDINGS: 20,
   MONITOR_BINDINGS: 20,
 });
-export const RELEASE_CRON = "* * * * *";
+export const RELEASE_CRONS = ["* * * * *", "*/5 * * * *"] as const;
 export const RELEASE_COMPATIBILITY_DATE = "2026-08-22";
 export const RELEASE_WORKER_ROUTES = ["/api/*", "/mcp", "/healthz"];
 export const RELEASE_WORKER_LIMITS = Object.freeze({
@@ -164,7 +164,7 @@ export function releaseOverrides(profile: ReleaseProfile) {
     },
     migrations: profile.workspacePush ? [RELEASE_PUSH_MIGRATION] : [],
     ...(services.length ? { services } : {}),
-    triggers: { crons: profile.scheduledCollection ? [RELEASE_CRON] : [] },
+    triggers: { crons: profile.scheduledCollection ? [...RELEASE_CRONS] : [] },
     vars: {
       ACCESS_ISSUER: profile.accessIssuer,
       ACCESS_AUDIENCE: profile.accessAudience,

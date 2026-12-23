@@ -1,3 +1,4 @@
+import { accountSelection } from "../shared/fleet-discovery";
 import { countD1Statements } from "./helpers/d1-count";
 import { afterEach, beforeAll, beforeEach, expect, it, vi } from "vitest";
 import {
@@ -50,6 +51,29 @@ beforeEach(async () => {
         ),
       });
     }
+    if (path === "/graphql") {
+      const { variables } = JSON.parse(String(init?.body));
+      return Response.json({
+        data: Object.fromEntries(
+          Object.keys(variables)
+            .filter((key) => key.startsWith("name"))
+            .map((key) => {
+              const name = variables[key];
+              return [
+                "repository" + key.slice(4),
+                {
+                  id: "node-" + name,
+                  nameWithOwner: "example/" + name,
+                  description: null,
+                  isPrivate: true,
+                  isFork: false,
+                  isArchived: false,
+                },
+              ];
+            }),
+        ),
+      });
+    }
     return Response.json({}, { status: 404 });
   });
   request = await activateGitHubAppFixture(fixture);
@@ -59,7 +83,7 @@ beforeEach(async () => {
 afterEach(() => vi.restoreAllMocks());
 const discovery = () =>
   resolveGitHubDiscoveryAuthority(fixture.operator, request);
-it("verifies and narrows the full accepted repository bound with shared provider checks and bounded SQL bindings", async () => {
+async function fullGrant() {
   repositories = Array.from({ length: 100 }, (_, index) => ({
     ...appRepositoryFixture,
     id: 101 + index,
@@ -81,6 +105,56 @@ it("verifies and narrows the full accepted repository bound with shared provider
   )
     .bind(JSON.stringify(grant), grant.revision)
     .run();
+}
+it("imports a full App grant in one review with bounded per-request database work", async () => {
+  await fullGrant();
+  const measured = countD1Statements(fixture.runtime.HQ_DB);
+  const service = new Proxy(fixture.operator, {
+    get(target, key) {
+      return key === "db" ? measured.db : Reflect.get(target, key, target);
+    },
+  });
+  const scope = { workspaceId: "alpha", sourceId: "github", sourceRevision: 1 };
+  function report(phase: string) {
+    console.info("APP_RESOURCE_ACCOUNT", phase, {
+      calls: measured.calls(),
+      statements: measured.count(),
+      maxBindings: measured.maxBindings(),
+      requests: requests.length,
+    });
+    expect(measured.calls()).toBeLessThan(1000);
+    expect(measured.maxBindings()).toBeLessThanOrEqual(100);
+    measured.reset();
+    requests = [];
+  }
+  const scan = await service.fleetAccountScan({ ...scope, owner: "example" });
+  expect(scan.candidates).toHaveLength(repositories.length);
+  report("scan");
+  const review = await service.fleetReconciliationPlan({
+    ...scope,
+    reviewId: crypto.randomUUID(),
+    account: {
+      owner: "example",
+      mode: "review",
+      scanId: scan.scanId,
+      policyRevision: 0,
+    },
+    selections: scan.candidates
+      .filter((row) => !row.repository)
+      .map((row) => accountSelection(row)!),
+  });
+  expect(review.state).toBe("ready");
+  report("plan");
+  const receipt = await service.fleetReconciliationApply({
+    workspaceId: "alpha",
+    planId: review.planId,
+    fingerprint: review.fingerprint,
+  });
+  report("apply");
+  expect(receipt.createdRepositoryIds).toHaveLength(repositories.length - 1);
+});
+it("verifies and narrows the full accepted repository bound with shared provider checks and bounded SQL bindings", async () => {
+  await fullGrant();
   const measured = countD1Statements(fixture.runtime.HQ_DB);
   const context = new Proxy(fixture.operator, {
     get(target, key) {

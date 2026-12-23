@@ -208,6 +208,16 @@ export function ProjectsView({
           </h1>
         </div>
         <div className="resource-actions">
+          {!snapshot.projects.length &&
+          canEdit &&
+          snapshot.capabilities.includes(CAPABILITY.ADMIN) ? (
+            <Link
+              className="quiet-link"
+              to={"/overview?connect=1&workspace=" + snapshot.workspace.id}
+            >
+              Import from GitHub
+            </Link>
+          ) : null}
           <Button
             variant="outline"
             ref={organizeButton}

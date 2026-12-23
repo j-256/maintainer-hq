@@ -31,7 +31,7 @@ async function findInstallation(
   workspaceId: string,
   registrationId: string,
   owner: string,
-  repositoryNames: string[],
+  repositoryNames: string[] | null,
   signal: AbortSignal,
 ) {
   let cursor: string | null = null;
@@ -67,7 +67,7 @@ async function findInstallation(
           error:
             "This installation is suspended. Restore access on GitHub and check again.",
         };
-      if (installation.repositorySelection !== "selected")
+      if (repositoryNames && installation.repositorySelection !== "selected")
         return {
           ...result,
           error:
@@ -98,16 +98,29 @@ async function findInstallation(
       if (
         inventory.nextCursor ||
         inventory.limited ||
-        inventory.items.length !== repositoryNames.length ||
+        (repositoryNames &&
+          inventory.items.length !== repositoryNames.length) ||
         inventory.items.some(
           (repository) => repository.ownerId !== installation.account.id,
         )
       )
         return {
           ...result,
-          error:
-            "The GitHub installation must include exactly the repositories listed above. Adjust it on GitHub or use a separate App.",
+          error: !repositoryNames
+            ? "HQ needs one complete installation page for this account. Choose up to 100 repositories on GitHub and check again."
+            : "The GitHub installation must include exactly the repositories listed above. Adjust it on GitHub or use a separate App.",
         };
+      if (!repositoryNames) {
+        if (!inventory.items.length)
+          return {
+            ...result,
+            error: "Choose at least one repository on GitHub and check again.",
+          };
+        return {
+          ...result,
+          repositoryIds: inventory.items.map((item) => item.id),
+        };
+      }
       const byName = new Map(
         inventory.items.map((repository) => [
           repository.fullName.toLowerCase(),
@@ -151,7 +164,7 @@ export function GitHubAlertApp({
   workspaceId: string;
   setupId: string;
   owner: string;
-  names: string[];
+  names: string[] | null;
   attemptId: string | null;
   busy: boolean;
   action: (run: () => Promise<void>) => Promise<void>;
@@ -224,8 +237,9 @@ export function GitHubAlertApp({
               <p>
                 Share this page with a deployment setup operator. If their
                 permit is in another workspace, they can use Authentication
-                there to offer this workspace an evidence collection grant for
-                the selected repositories. Then check access again here.
+                there to offer this workspace an evidence collection grant for{" "}
+                {names ? "the selected repositories" : owner}. Then check access
+                again here.
               </p>
             </>
           ) : (
@@ -246,8 +260,14 @@ export function GitHubAlertApp({
         <section className="github-app-form" aria-label="GitHub installation">
           <h3>Install on GitHub</h3>
           <p>
-            Choose {owner} on GitHub, select only the repositories listed above,
-            and review the read permissions before installing.
+            Choose {owner} on GitHub,{" "}
+            {names
+              ? "select only the repositories listed above"
+              : "choose All repositories or select individual repositories"}
+            , and review the read permissions before installing.{" "}
+            {names
+              ? null
+              : "Return here to check the installation and review the exact workspace access."}
           </p>
           {app ? (
             <>

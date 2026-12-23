@@ -17,6 +17,8 @@ import { LIMITS, type Principal } from "../shared/domain";
 import { DomainError, errorResponse } from "./errors";
 import { WorkspaceService } from "./service";
 import type { Env, PrincipalResolver } from "./types";
+import { ACCOUNT_SYNC_CRON } from "../shared/schedules";
+import { runAccountSync } from "./fleet-account-runner";
 import { runGitHubJobs, runGitHubScheduled } from "./github-runner";
 import { runHookCoverageScheduled } from "./hook-coverage-runner";
 import { secureResponse } from "../shared/security";
@@ -135,7 +137,8 @@ export function createApplication(
   development = false,
 ) {
   return {
-    async scheduled(_controller: ScheduledController, env: Env) {
+    async scheduled(controller: ScheduledController, env: Env) {
+      if (controller.cron === ACCOUNT_SYNC_CRON) return runAccountSync(env);
       const [cleanup, collection, hooks, apps] = await Promise.allSettled([
         reapSecretInputs(env),
         runGitHubScheduled(env),

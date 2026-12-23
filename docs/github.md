@@ -7,6 +7,8 @@ description: Connect a GitHub source, check a repository's evidence, and resolve
 
 As a workspace reader, open **Settings > GitHub evidence > Coverage**, find the repository, and choose **Inspect**. Check which source collected each result and when it expires. **Open refresh receipt** shows what happened on the latest run. Reading Coverage or reloading the page does not collect new evidence.
 
+To bring in a whole account, workspace owners can start at [Overview > Connect GitHub](fleet-enrollment.md#import-a-github-account). Use **Import repositories from GitHub** here to return to that workflow after accepting a grant.
+
 ## Interpret coverage
 
 | Status | What to do |

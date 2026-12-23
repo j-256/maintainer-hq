@@ -9,7 +9,7 @@ Any workspace member can open **Overview** from the HQ logo. Start with **Proble
 
 1. Select **All tracking** or narrow the queue to maintained, watchlist, or reference repositories. Search by project, repository, connection, or reason. The URL keeps your filters.
 2. Check **Coverage gaps** even when Problems is empty. Expand a group to inspect individual repositories, or use **Review all with this status** to open the broader GitHub evidence view.
-3. Open [Pull requests](repository-work.md#check-pull-requests-across-repositories) to check which active repositories have recent PR samples. Owners can use [Review enrollment](fleet-enrollment.md) to compare HQ with a GitHub owner catalog and look for missing repositories.
+3. Open [Pull requests](repository-work.md#check-pull-requests-across-repositories) to check which active repositories have recent PR samples. Owners can use [Connect GitHub](fleet-enrollment.md#import-a-github-account) to import an account. Follow the missing repository count to review gaps. Check the scan date and any access warning before relying on these totals. Enrollment counts active records visible through that connection. Monitoring counts records selected for collection, regardless of evidence freshness.
 
 **Search workspace** is available throughout HQ. Press Ctrl+K or Command+K, enter a repository, project, or task such as "failing", and use the arrow keys and Enter to open a result. Escape closes search. An archived result is labeled.
 

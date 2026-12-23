@@ -14,7 +14,7 @@ import { GITHUB_LIMITS } from "../shared/github-evidence";
 import type { ContextRead } from "../shared/github-context";
 import { GitHubReader, ProviderFailure } from "./github-client";
 
-const FIELDS = "id nameWithOwner description isArchived isPrivate";
+const FIELDS = "id nameWithOwner description isArchived isPrivate isFork";
 export const FLEET_CATALOG_QUERY = `query FleetCatalog($owner: String!, $after: String) {
   catalog: repositoryOwner(login: $owner) {
     login repositories(first: ${LIMITS.PAGE_SIZE}, after: $after, ownerAffiliations: [OWNER], orderBy: {field: NAME, direction: ASC}) {
@@ -28,6 +28,7 @@ const apiRepository = z.object({
   description: discoveredRepositorySchema.shape.description.nullable(),
   isArchived: z.boolean(),
   isPrivate: z.boolean(),
+  isFork: z.boolean().optional(),
 });
 const envelope = z.object({
   data: z.record(z.string(), z.unknown()).nullable().optional(),
@@ -76,6 +77,7 @@ function normalize(input: unknown): DiscoveredRepository {
     description: row.description ?? "",
     archived: row.isArchived,
     private: row.isPrivate,
+    ...(row.isFork !== undefined ? { fork: row.isFork } : {}),
   });
 }
 function failure(error: unknown): ContextRead {

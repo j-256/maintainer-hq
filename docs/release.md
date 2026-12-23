@@ -142,6 +142,8 @@ The optional `githubSecurity` expectation map requires compatible readers and wr
 
 `0030_fleet_discovery.sql` adds GitHub identity bindings, including for metadata-only repositories, and retains the latest discovery per source. Preserve the before-move trigger that clears the old workspace's credential-backed identity. Connection and repository removal also clear derived identities.
 
+Apply `0051_github_account_sync.sql` before account imports. Scheduled profiles run evidence collection each minute and check one due account on a separate five-minute trigger. Both triggers are absent when scheduled collection is disabled. Restore the account settings, approved baseline, last successful scan, and source revisions together. Before resuming scheduled work, check owner access, grants, and automatic enrollment choices. Missing access requires a new review.
+
 Keep applied `fleet.reconcile` plans and receipts with their metadata and source revisions. Check the original IDs before retrying uncertain work. Recollect restored caches before relying on them, and recover GitHub credentials separately. [Fleet enrollment](fleet-enrollment.md)
 
 ## Operational coverage recovery

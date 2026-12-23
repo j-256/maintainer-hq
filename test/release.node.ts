@@ -1,3 +1,4 @@
+import { ACCOUNT_SYNC_CRON } from "../shared/schedules";
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
 import { mkdtemp, mkdir, writeFile, rm, symlink } from "node:fs/promises";
@@ -196,7 +197,7 @@ test("private monitoring bindings are exact reviewed authority alongside hooks",
 test("scheduled release profiles drain bounded batches on a minute cadence", () => {
   const enabled = { ...fixture, scheduledCollection: true };
   const config = portableConfig(enabled);
-  assert.deepEqual(config.triggers.crons, ["* * * * *"]);
+  assert.deepEqual(config.triggers.crons, ["* * * * *", ACCOUNT_SYNC_CRON]);
   assert.doesNotThrow(() => verifyGeneratedConfig(config, enabled));
   assert.throws(() =>
     verifyGeneratedConfig(
