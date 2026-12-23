@@ -38,6 +38,7 @@ import {
   requireGitHubAppOperator,
   githubAppOperatorAuthoritySchema,
   githubAppOperatorGuard,
+  githubAppSetupDeadline,
   assertGitHubAppIssuer,
   githubAppIssuerGuard,
   type GitHubAppOperatorAuthority,
@@ -749,13 +750,7 @@ export class GitHubAppGrants {
           captured.ownerRevision,
         );
     const id = crypto.randomUUID();
-    const expiresAt = new Date(
-      Math.min(
-        this.context.now() + LIMITS.SETUP_TTL_MS,
-        authority ? Date.parse(authority.expiresAt) : Infinity,
-        this.context.principal.expiresAt ?? Infinity,
-      ),
-    ).toISOString();
+    const expiresAt = githubAppSetupDeadline(this.context, authority);
     const inputJson = JSON.stringify(captured);
     const fingerprint =
       "sha256:" +

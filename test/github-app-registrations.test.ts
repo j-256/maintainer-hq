@@ -8,6 +8,7 @@ import {
   vi,
 } from "vitest";
 import { CAPABILITY } from "../shared/domain";
+import { GITHUB_APP_LIMITS } from "../shared/github-apps";
 import { commands, commandAnnotations } from "../shared/commands";
 import { githubCredentialReferences } from "../worker/github-credentials";
 import { requireGitHubAppOperator } from "../worker/github-app-setup-authority";
@@ -159,7 +160,8 @@ describe("deployment GitHub App registry", () => {
     expect(fetcher).not.toHaveBeenCalled();
   });
 
-  it("requires a matching live verified operator and owner membership", async () => {
+  it.each(["timed", "permanent"])("requires a matching live verified owner for a %s permit", async (mode) => {
+    if (mode === "permanent") fixture.designateAdmin();
     for (const principal of [
       { ...githubAppTestPrincipal(), access: undefined },
       {
@@ -180,6 +182,7 @@ describe("deployment GitHub App registry", () => {
       },
       { ...githubAppTestPrincipal(), sourceId: "source" },
       { ...githubAppTestPrincipal(), reporterId: "reporter" },
+      { ...githubAppTestPrincipal(), expiresAt: fixture.clock.now },
       githubAppTestPrincipal("operator"),
       githubAppTestPrincipal("viewer"),
     ])
@@ -205,6 +208,9 @@ describe("deployment GitHub App registry", () => {
       "invalid",
       "x".repeat(32769),
       JSON.stringify([fixture.permit, fixture.permit]),
+      ...[undefined, null, "", "Never", false].map((expiresAt) =>
+        JSON.stringify([{ ...fixture.permit, expiresAt }]),
+      ),
       JSON.stringify([{ ...fixture.permit, subject: "other" }]),
       JSON.stringify([
         {
@@ -218,6 +224,36 @@ describe("deployment GitHub App registry", () => {
         requireGitHubAppOperator(fixture.operator, "administration"),
       ).rejects.toMatchObject({ code: "forbidden" });
     }
+  });
+
+  it("keeps the designation across sign-ins but expires each registration review", async () => {
+    fixture.designateAdmin();
+    fixture.clock.now += 365 * 24 * 60 * 60 * 1000;
+    const review = await fixture.plan();
+    expect(Date.parse(review.expiresAt)).toBe(
+      fixture.clock.now + GITHUB_APP_LIMITS.SETUP_TTL_MS,
+    );
+    fixture.clock.now = Date.parse(review.expiresAt) + 1;
+    const signedIn = fixture.as(githubAppTestPrincipal());
+    await expect(
+      signedIn.githubAppRegistrationApply({
+        workspaceId: "administration",
+        planId: review.id,
+        fingerprint: review.fingerprint,
+      }),
+    ).rejects.toMatchObject({ code: "github_app_conflict" });
+    await expect(
+      requireGitHubAppOperator(signedIn, "administration"),
+    ).resolves.toMatchObject({ expiresAt: "never" });
+    await expect(
+      requireGitHubAppOperator(signedIn, "alpha"),
+    ).rejects.toMatchObject({ code: "forbidden" });
+    await fixture.runtime.HQ_DB.prepare(
+      "UPDATE members SET role='operator' WHERE workspace_id='administration' AND subject='owner'",
+    ).run();
+    await expect(
+      requireGitHubAppOperator(signedIn, "administration"),
+    ).rejects.toMatchObject({ code: "forbidden" });
   });
 
   it("binds safe reviews to the exact actor, input, membership and permit", async () => {

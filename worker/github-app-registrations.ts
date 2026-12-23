@@ -20,6 +20,7 @@ import { providerCredentialKeyStatus } from "./provider-credential-crypto";
 import {
   githubAppOperatorAuthoritySchema,
   githubAppOperatorGuard,
+  githubAppSetupDeadline,
   requireGitHubAppOperator,
   type GitHubAppOperatorAuthority,
 } from "./github-app-setup-authority";
@@ -228,12 +229,7 @@ export class GitHubApps {
     };
     const id = crypto.randomUUID();
     const createdAt = this.timestamp();
-    const expiresAt = new Date(
-      Math.min(
-        this.context.now() + LIMITS.SETUP_TTL_MS,
-        Date.parse(authority.expiresAt),
-      ),
-    ).toISOString();
+    const expiresAt = githubAppSetupDeadline(this.context, authority);
     const serialized = JSON.stringify(captured);
     const fingerprint =
       "sha256:" +

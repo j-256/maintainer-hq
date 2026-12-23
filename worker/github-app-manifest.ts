@@ -34,6 +34,7 @@ import { GitHubApps, githubAppConflict } from "./github-app-registrations";
 import {
   githubAppOperatorAuthoritySchema,
   githubAppOperatorGuard,
+  githubAppSetupDeadline,
   requireGitHubAppOperator,
 } from "./github-app-setup-authority";
 import type { WorkspaceService } from "./service";
@@ -112,12 +113,7 @@ export class GitHubAppManifests {
       githubAppConflict();
     const id = crypto.randomUUID();
     const now = this.timestamp();
-    const expiresAt = new Date(
-      Math.min(
-        this.context.now() + LIMITS.SETUP_TTL_MS,
-        Date.parse(authority.expiresAt),
-      ),
-    ).toISOString();
+    const expiresAt = githubAppSetupDeadline(this.context, authority);
     const guard = githubAppOperatorGuard(this.context, authority);
     const result = await this.context.db
       .prepare(

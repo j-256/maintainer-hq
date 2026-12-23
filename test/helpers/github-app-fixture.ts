@@ -83,7 +83,12 @@ export async function createGitHubAppFixture() {
         replaceKey: true,
       },
     });
-  return { clock, runtime, permit, as, operator, plan };
+  function designateAdmin() {
+    runtime.GITHUB_APP_SETUP_PERMITS = JSON.stringify([
+      { ...permit, expiresAt: "never" },
+    ]);
+  }
+  return { clock, runtime, permit, as, operator, plan, designateAdmin };
 }
 export type GitHubAppFixture = Awaited<
   ReturnType<typeof createGitHubAppFixture>

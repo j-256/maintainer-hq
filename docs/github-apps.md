@@ -13,6 +13,8 @@ For a first import, [Connect GitHub](fleet-enrollment.md#import-a-github-account
 
 The deployment operator owns App registration and installation offers. Each workspace owner accepts only the repositories and capabilities their workspace needs. Several workspaces can use the same App with different grants. Hookrelay uses its own registration and keys for repository webhooks. [Hook setup](hooks.md)
 
+For ongoing administration, a deployment operator can [designate a workspace owner permanently](github-app-reference.md#designate-a-github-app-administrator). Choose **Manage deployment Apps** under **Authentication** to check your access. You still need to sign in when your session expires.
+
 Workspace owners can choose **Remove repositories** on a grant, review the selection, and apply it. Use revocation to remove the last repository. Narrowing preserves the credential reference, capabilities, and expiry, but advances the revision. Expansion requires a deployment setup permit. Disconnecting a registration affects every workspace using it. Review the cross-workspace impact first.
 
 ## Guided registration
