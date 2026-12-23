@@ -227,3 +227,73 @@ describe("Personal preferences", () => {
     expect(await response.json()).toMatchObject({ preferences, revision: 1 });
   });
 });
+
+describe("Personal workspace triage", () => {
+  const key = "f".repeat(32);
+  const change = { action: "acknowledge", key };
+  const empty = { seen: null, marks: [], revision: 0 };
+  it("isolates marks and visits by membership and refuses stale saves", async () => {
+    const owner = as("owner");
+    const viewer = as("viewer");
+    expect(await viewer.triageGet(workspace)).toEqual(empty);
+    const visit = await viewer.triageUpdate({
+      ...workspace,
+      revision: 0,
+      change: { action: "visit", keys: [key] },
+    });
+    expect(visit).toEqual({ seen: [key], marks: [], revision: 1 });
+    const saved = await viewer.triageUpdate({
+      ...workspace,
+      revision: 1,
+      change,
+    });
+    expect(saved.marks).toEqual([{ key, until: null }]);
+    await expect(
+      viewer.triageUpdate({ ...workspace, revision: 1, change }),
+    ).rejects.toMatchObject({ status: 409 });
+    expect(await viewer.triageGet(workspace)).toEqual(saved);
+    expect(await owner.triageGet(workspace)).toEqual(empty);
+    await owner.triageUpdate({ ...workspace, revision: 0, change });
+    expect(await owner.triageGet({ workspaceId: "beta" })).toEqual(empty);
+    expect(
+      (
+        await viewer.triageUpdate({
+          ...workspace,
+          revision: 2,
+          change: { action: "restore", key },
+        })
+      ).marks,
+    ).toEqual([]);
+    await bindings.HQ_DB.prepare(
+      "DELETE FROM members WHERE workspace_id='alpha' AND subject='viewer'",
+    ).run();
+    await expect(viewer.triageGet(workspace)).rejects.toMatchObject({
+      status: 404,
+    });
+    expect(
+      await bindings.HQ_DB.prepare(
+        "SELECT count(*) FROM personal_triage WHERE subject='viewer'",
+      ).first("count(*)"),
+    ).toBe(0);
+  });
+  it("rejects overlapping initial saves, forged ownership, or insufficient scope", async () => {
+    const input = { ...workspace, revision: 0, change };
+    await expect(
+      as("owner", { scopes: [CAPABILITY.READ] }).triageUpdate(input),
+    ).rejects.toMatchObject({ status: 403 });
+    await expect(as("other").triageUpdate(input)).rejects.toMatchObject({
+      status: 404,
+    });
+    await expect(
+      as("owner").triageUpdate({ ...input, subject: "viewer" }),
+    ).rejects.toThrow();
+    const results = await Promise.allSettled([
+      as("owner").triageUpdate(input),
+      as("owner").triageUpdate(input),
+    ]);
+    expect(results.filter((r) => r.status === "fulfilled")).toHaveLength(1);
+    expect(results.find((r) => r.status === "rejected")?.reason).toMatchObject({
+      status: 409,
+    });
+  });
+});

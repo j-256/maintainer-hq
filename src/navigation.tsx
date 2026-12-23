@@ -1,4 +1,4 @@
-import { useRef, useState } from "react";
+import { lazy, Suspense, useEffect, useRef, useState } from "react";
 import { NavLink, useLocation, useNavigate } from "react-router-dom";
 import {
   Activity,
@@ -6,6 +6,7 @@ import {
   BookOpen,
   FolderGit2,
   FolderKanban,
+  GitPullRequest,
   KeyRound,
   LayoutDashboard,
   Menu,
@@ -13,10 +14,11 @@ import {
   Moon,
   PackageCheck,
   Settings2,
+  Search,
   Sun,
   Webhook,
 } from "lucide-react";
-import type { Workspace } from "../shared/domain";
+import type { Workspace, Snapshot } from "../shared/domain";
 import { DOCUMENTATION_ORIGIN } from "../shared/documentation";
 import { Button } from "./components/ui/button";
 import {
@@ -36,9 +38,13 @@ import {
 } from "./components/ui/select";
 import { workspaceDestination } from "./lib/navigation";
 import { SignOut } from "./sign-out";
+import "./workspace-search.css";
+
+const WorkspaceSearch = lazy(() => import("./workspace-search"));
 
 const NAVIGATION = [
   { path: "/overview", label: "Overview", Icon: LayoutDashboard },
+  { path: "/pulls", label: "Pull requests", Icon: GitPullRequest },
   { path: "/activity", label: "Activity", Icon: Activity },
   { path: "/projects", label: "Projects", Icon: FolderKanban },
   { path: "/repositories", label: "Repositories", Icon: FolderGit2 },
@@ -50,6 +56,7 @@ const NAVIGATION = [
 ];
 
 type NavigationProps = {
+  snapshot?: Snapshot;
   workspaceId: string | undefined;
   workspaces: Workspace[];
   loading: boolean;
@@ -195,6 +202,24 @@ export function WorkspaceNavigation(props: NavigationProps) {
   const location = useLocation();
   const navigate = useNavigate();
   const [open, setOpen] = useState(false);
+  const [searching, setSearching] = useState(false);
+  useEffect(() => {
+    function shortcut(event: KeyboardEvent) {
+      if (
+        (event.metaKey || event.ctrlKey) &&
+        event.key.toLowerCase() === "k" &&
+        !event.altKey &&
+        !event.shiftKey &&
+        !document.querySelector('[role="dialog"],[role="alertdialog"]') &&
+        props.snapshot
+      ) {
+        event.preventDefault();
+        setSearching(true);
+      }
+    }
+    document.addEventListener("keydown", shortcut);
+    return () => document.removeEventListener("keydown", shortcut);
+  }, [props.snapshot]);
   const navigating = useRef(false);
   const trigger = useRef<HTMLButtonElement>(null);
   const suffix = props.workspaceId
@@ -208,9 +233,29 @@ export function WorkspaceNavigation(props: NavigationProps) {
   }
   return (
     <>
+      {searching && props.snapshot ? (
+        <Suspense fallback={<span role="status">Opening search...</span>}>
+          <WorkspaceSearch
+            key={props.workspaceId}
+            snapshot={props.snapshot}
+            close={() => setSearching(false)}
+          />
+        </Suspense>
+      ) : null}
       <aside className="sidebar" aria-label="Workspace navigation and account">
         <Brand suffix={suffix} />
         <WorkspacePicker {...props} onChange={changeWorkspace} />
+        <Button
+          variant="outline"
+          className="workspace-search-button"
+          disabled={!props.snapshot}
+          onClick={() => setSearching(true)}
+          aria-keyshortcuts="Meta+k Control+k"
+        >
+          <Search size={16} />
+          Search<span className="sr-only"> workspace</span>{" "}
+          <kbd aria-hidden="true">Ctrl / &#8984; K</kbd>
+        </Button>
         <NavigationLinks suffix={suffix} />
         <div className="sidebar-bottom">
           <DocumentationLink />
@@ -223,11 +268,20 @@ export function WorkspaceNavigation(props: NavigationProps) {
       >
         <Brand suffix={suffix} />
         <div className="mobile-navigation-actions">
+          <Button
+            variant="ghost"
+            size="icon"
+            disabled={!props.snapshot}
+            aria-label="Search workspace"
+            onClick={() => setSearching(true)}
+          >
+            <Search size={18} />
+          </Button>
           <Dialog open={open} onOpenChange={setOpen}>
             <DialogTrigger asChild>
               <Button ref={trigger} variant="outline">
                 <Menu size={18} />
-                Menu
+                <span className="mobile-menu-label">Menu</span>
               </Button>
             </DialogTrigger>
             <DialogContent

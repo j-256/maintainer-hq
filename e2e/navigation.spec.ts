@@ -157,6 +157,7 @@ for (const theme of ["light", "dark"])
       });
       for (const name of [
         "Overview",
+        "Pull requests",
         "Activity",
         "Projects",
         "Repositories",

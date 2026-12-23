@@ -393,3 +393,78 @@ test("shows a missing source without making a provider-context request", async (
   ).toBeVisible();
   expect(state.calls.some((c) => c.name === "repository_work")).toBe(false);
 });
+
+test("fleet PRs read saved work first and promote only current actionable samples", async ({
+  page,
+  request,
+}) => {
+  const { state, repository } = await populated(page, request);
+  const reads = () => state.calls.filter((c) => c.name === "repository_work");
+  const evidence = state.result.evidence!;
+  await page.route("**/api/commands/workspace_pulls", (route) =>
+    route.fulfill({
+      json: {
+        samples: reads().length
+          ? [
+              {
+                repositoryId: repository.id,
+                repositoryRevision: repository.revision,
+                sourceId: state.result.source.id,
+                sourceRevision: state.result.source.revision,
+                observedAt: evidence.observedAt,
+                pulls: evidence.pulls,
+                triageKeys: {},
+              },
+            ]
+          : [],
+        next: null,
+      },
+    }),
+  );
+  const url = "/pulls?workspace=development";
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.goto(url);
+  const check = page.getByRole("button", { name: "Check next 1", exact: true });
+  await expect(check).toBeEnabled();
+  expect(reads()).toEqual([]);
+  await check.click();
+  const failing = page.getByRole("button", {
+    name: "Failing checks 1",
+    exact: true,
+  });
+  await failing.click();
+  const pulls = page.getByRole("list", { name: "Sampled pull requests" });
+  await expect(pulls.getByRole("listitem")).toHaveCount(1);
+  const target = "https://github.com/" + repository.fullName + "/pull/1/checks";
+  await expect(
+    pulls.getByRole("link", { name: "Checks failing" }),
+  ).toHaveAttribute("href", target);
+  expect(
+    await page.evaluate(
+      () => document.documentElement.scrollWidth <= innerWidth,
+    ),
+  ).toBe(true);
+  expect(
+    (await new AxeBuilder({ page }).include(".fleet-pulls").analyze())
+      .violations,
+  ).toEqual([]);
+  await page
+    .getByRole("button", { name: "Dependency bots 1", exact: true })
+    .click();
+  await expect(pulls.getByText(/dependabot/)).toBeVisible();
+  await page.goto("/overview?workspace=development");
+  await expect(
+    page.getByRole("link", { name: /Open PR checks/ }),
+  ).toHaveAttribute("href", target);
+  evidence.observedAt = new Date(
+    Date.now() - 2 * WORK_LIMITS.CACHE_MS,
+  ).toISOString();
+  await page.goto(url + "&filter=failing");
+  await expect(pulls.getByText("Last known")).toBeVisible();
+  await page.goto("/overview?workspace=development");
+  await expect(page.getByText(/PR samples.*0 of/)).toBeVisible();
+  await expect(page.getByRole("link", { name: /Open PR checks/ })).toHaveCount(
+    0,
+  );
+  expect(reads()).toHaveLength(1);
+});

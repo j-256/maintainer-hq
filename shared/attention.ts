@@ -58,6 +58,11 @@ export type AttentionItem = {
   source: string | null;
   observedAt: string | null;
   expiresAt: string | null;
+  coverageState?: import("./github-coverage").GitHubCoverageState;
+  priority?: number;
+  evidenceKey?: string;
+  triageKey?: string;
+  aged?: boolean;
 };
 export type AttentionContext = Pick<
   Snapshot,
@@ -211,6 +216,7 @@ export function workspaceAttention(
         category: "coverage",
         severity: "info",
         title: COVERAGE_LABELS[row.state],
+        coverageState: row.state,
         reason:
           (unread.length ? unread.join(", ") + ". " : "") +
           COVERAGE_GUIDANCE[row.state],
@@ -295,18 +301,43 @@ export function workspaceAttention(
             ? upstream + "/commit/" + evidence.github.headSha + "/checks"
             : href,
         });
-      if (evidence.openFindings && evidence.openFindings > 0)
+      if (evidence.openFindings && evidence.openFindings > 0) {
+        const scanners =
+          evidence.github?.checks.filter(
+            (check) =>
+              ["dependabot", "codeScanning", "secretScanning"].includes(
+                check.key,
+              ) &&
+              check.state === "observed" &&
+              check.count,
+          ) ?? [];
+        const dependabot =
+          scanners.length === 1 &&
+          scanners[0].key === "dependabot" &&
+          scanners[0].count === evidence.openFindings;
         items.push({
           ...observed,
           id: "security:" + source.id + ":" + repository.id,
           category: "problem",
           severity: "warning",
-          title: evidence.openFindings + " open security findings",
+          priority: evidence.openFindings,
+          evidenceKey: JSON.stringify([
+            evidence.github?.headSha,
+            scanners.map((check) => [check.key, check.count]),
+          ]),
+          title: dependabot
+            ? evidence.openFindings +
+              " Dependabot alert" +
+              (evidence.openFindings === 1 ? "" : "s")
+            : evidence.openFindings +
+              " open security finding" +
+              (evidence.openFindings === 1 ? "" : "s"),
           reason:
             "Findings were observed in the collected security categories. Unread categories may contain additional findings.",
-          action: "Open security findings",
-          href: upstream + "/security",
+          action: dependabot ? "Review alerts" : "Open security findings",
+          href: upstream + (dependabot ? "/security/dependabot" : "/security"),
         });
+      }
       if (
         repository.expectations.security === "required" &&
         (evidence.github && repository.expectations.githubSecurity
@@ -403,6 +434,7 @@ export function workspaceAttention(
 
 export function ageAttention(item: AttentionItem, now: number): AttentionItem {
   if (
+    item.aged ||
     !item.expiresAt ||
     now < Date.parse(item.expiresAt) ||
     item.category === "review"
@@ -412,12 +444,13 @@ export function ageAttention(item: AttentionItem, now: number): AttentionItem {
     ...item,
     category: "coverage",
     severity: "info",
+    aged: true,
     title: "Last known: " + item.title,
     reason: "This evidence needs a refresh. " + item.reason,
   };
 }
 
-export function attentionPage(
+export function attentionResults(
   items: AttentionItem[],
   context: Pick<AttentionContext, "projects" | "repositories">,
   input: z.input<typeof attentionFilterInput>,
@@ -447,6 +480,14 @@ export function attentionPage(
         (id) => importanceRank[projects.get(id)?.importance ?? "standard"],
       ),
     );
+  const urgency = (item: AttentionItem) =>
+    item.id.startsWith("visibility:")
+      ? 0
+      : item.id.startsWith("security:")
+        ? 3
+        : item.id.startsWith("pr:")
+          ? 2
+          : 1;
   const aged = items.map((item) => ageAttention(item, now));
   const counts = { problem: 0, review: 0, coverage: 0 };
   for (const item of aged) counts[item.category]++;
@@ -465,9 +506,16 @@ export function attentionPage(
         categoryRank[a.category] - categoryRank[b.category] ||
         severityRank[a.severity] - severityRank[b.severity] ||
         importance(a) - importance(b) ||
+        urgency(a) - urgency(b) ||
+        (b.priority ?? 0) - (a.priority ?? 0) ||
         contextName(a).localeCompare(contextName(b)) ||
         a.id.localeCompare(b.id),
     );
+  return { filtered, counts, filter };
+}
+
+export function attentionPage(...args: Parameters<typeof attentionResults>) {
+  const { filtered, counts, filter } = attentionResults(...args);
   const pages = Math.max(
     1,
     Math.ceil(filtered.length / ATTENTION_LIMITS.PAGE_SIZE),

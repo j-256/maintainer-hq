@@ -7,6 +7,7 @@ import {
 
 const PAGE_LABELS: Readonly<Record<string, string>> = Object.freeze({
   overview: "Overview",
+  pulls: "Pull requests",
   activity: "Activity",
   projects: "Projects",
   repositories: "Repositories",

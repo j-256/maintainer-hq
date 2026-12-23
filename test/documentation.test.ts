@@ -6,6 +6,7 @@ import {
 
 describe("contextual documentation", () => {
   it.each([
+    ["/pulls", "?filter=failing", "repository-work"],
     ["/overview", "", "overview"],
     ["/activity", "?workspace=private", "activity"],
     ["/projects/project-id", "?section=hooks", "hooks"],

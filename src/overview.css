@@ -1,58 +1,74 @@
+.page-heading.triage-heading {
+  gap: 8px 20px;
+  margin-bottom: 14px;
+  flex-wrap: wrap;
+}
+.triage-links,
+.triage-foot,
+.triage-choices {
+  display: flex;
+  align-items: center;
+  gap: 4px 16px;
+  flex-wrap: wrap;
+  font-size: var(--hq-text-support);
+}
+.triage-links a,
+.triage-links button,
+.triage-foot a,
+.triage-choices button,
+.triage-warning a {
+  color: var(--hq-accent);
+  font-weight: 550;
+  padding-block: 6px;
+  cursor: pointer;
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+.triage-foot {
+  margin-block: 18px;
+}
+.triage-warning {
+  font-size: var(--hq-text-support);
+  margin-bottom: 8px;
+  overflow-wrap: anywhere;
+  color: var(--hq-warning);
+}
 .attention-metrics {
-  display: grid;
-  grid-template-columns: repeat(3, minmax(0, 1fr));
-  gap: 14px;
-  margin-bottom: 20px;
+  display: flex;
+  gap: 6px;
+  flex-wrap: wrap;
+  margin-bottom: 8px;
 }
 .attention-metric {
-  display: grid;
-  grid-template-columns: 1fr auto;
-  gap: 4px 12px;
-  text-align: left;
-  border: 1px solid var(--border);
-  border-radius: 10px;
-  padding: 12px 16px;
-  background: var(--card);
-  color: var(--foreground);
-  cursor: pointer;
-}
-.attention-metric-label {
   display: flex;
   align-items: center;
   gap: 10px;
-  font-weight: 550;
-}
-.attention-category-icon {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  width: 34px;
-  height: 34px;
-  flex-shrink: 0;
-  border-radius: 9px;
-  color: var(--status-fg);
-  background: var(--status-bg);
-}
-.attention-metric > strong {
-  grid-column: 2;
-  grid-row: 1 / 3;
-  align-self: center;
-  font-size: 1.75rem;
-  line-height: 1.15;
-  color: var(--status-fg);
-}
-.attention-metric > span {
+  font-weight: 500;
+  cursor: pointer;
+  padding: 8px 12px;
+  border-radius: 7px;
   font-size: var(--hq-text-ui);
 }
-.attention-metric > span:last-child {
-  grid-column: 1;
-  color: var(--muted-foreground);
-  font-size: var(--hq-text-support);
+.attention-metric-label {
+  display: flex;
+  gap: 6px;
+  align-items: center;
+}
+.attention-category-icon {
+  color: var(--status-fg);
+}
+.attention-metric strong {
+  font-variant-numeric: tabular-nums;
+  color: var(--status-fg);
+}
+.attention-metric:hover,
+.triage-details summary:hover {
+  background: var(--muted);
 }
 .attention-metric[aria-pressed="true"] {
-  border-color: var(--status-fg);
   background: var(--status-bg);
-  box-shadow: inset 0 -2px 0 var(--status-fg);
+  color: var(--status-fg);
+  outline: 1px solid var(--status-border);
 }
 .attention-metric:focus-visible,
 .attention-action:focus-visible {
@@ -60,10 +76,9 @@
   outline-offset: 3px;
 }
 .attention-operations {
-  border: 1px solid var(--border);
-  border-radius: 10px;
-  padding: 14px 18px;
-  margin-bottom: 22px;
+  padding-block: 6px;
+  border-block: 1px solid var(--border);
+  margin-block: 18px 12px;
 }
 .attention-operations-heading {
   display: flex;
@@ -134,16 +149,24 @@
   display: flex;
   align-items: center;
   gap: 8px;
-  flex: 1 1 300px;
+  flex: 1 1 210px;
   color: var(--muted-foreground);
 }
 .attention-search input {
   font-size: var(--hq-text-ui);
 }
+.attention-results a {
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
 .attention-results {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 3px 16px;
+  justify-content: space-between;
   color: var(--muted-foreground);
   font-size: var(--hq-text-support);
-  margin: 16px 0;
+  margin: 10px 0;
 }
 .overview-attention-list {
   list-style: none;
@@ -151,54 +174,111 @@
   margin: 0;
   border-top: 1px solid var(--border);
 }
-.attention-row {
-  display: flex;
-  align-items: center;
-  gap: 18px;
-  padding: 16px;
-  border-bottom: 1px solid var(--border);
-  border-left: 3px solid var(--status-border);
-}
-.attention-row-main {
-  min-width: 0;
-  flex: 1;
-}
-.attention-row-heading {
-  display: flex;
-  align-items: center;
-  flex-wrap: wrap;
-  gap: 8px;
-}
-.attention-row h2 {
-  font-size: var(--hq-text-body);
-  font-weight: 600;
-  margin: 0;
-  line-height: 1.45;
-  overflow-wrap: anywhere;
-}
-.attention-row p {
-  font-size: var(--hq-text-ui);
-  line-height: 1.5;
-  margin: 7px 0;
-  overflow-wrap: anywhere;
-}
-.attention-context,
-.attention-provenance {
-  display: flex;
-  gap: 4px 14px;
-  flex-wrap: wrap;
-  margin-top: 6px;
+
+.triage-tracking {
+  padding: 6px 8px;
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  background: var(--background);
   font-size: var(--hq-text-support);
-  line-height: 1.5;
+}
+.attention-row {
+  border-bottom: 1px solid var(--border);
+  font-size: var(--hq-text-ui);
   overflow-wrap: anywhere;
 }
-.attention-context a {
+.triage-entry {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1.25fr) minmax(0, 0.75fr) auto;
+  gap: 0 14px;
+  align-items: center;
+  padding: 6px 4px;
+}
+.triage-entry + .triage-entry {
+  border-top: 1px dashed var(--border);
+}
+.triage-entry[data-category="problem"] .triage-issue {
+  color: var(--hq-danger);
+}
+.triage-entry[data-category="review"] .triage-issue {
+  color: var(--hq-warning);
+}
+.triage-repo {
+  display: grid;
+  gap: 3px;
+  font-weight: 600;
+}
+.triage-repo span {
+  color: var(--muted-foreground);
+  font-weight: 400;
+  font-size: var(--hq-text-support);
+}
+.triage-group {
+  font-size: var(--hq-text-ui);
+  overflow-wrap: anywhere;
+}
+.triage-group summary {
+  padding-block: 12px;
+  cursor: pointer;
+  font-weight: 600;
+}
+.triage-group summary span,
+.triage-mark {
+  display: block;
+  color: var(--muted-foreground);
+  font-size: var(--hq-text-support);
+  font-weight: 400;
+}
+.triage-group > a,
+.triage-entry a {
   text-decoration: underline;
   text-underline-offset: 3px;
 }
-.attention-context > span,
-.attention-provenance {
+.triage-entry .attention-action {
+  color: var(--hq-accent);
+  font-weight: 600;
+}
+.triage-details {
+  display: contents;
+}
+.triage-details::details-content {
+  grid-column: 1/-1;
+}
+.triage-details summary {
+  grid-column: 4;
+  grid-row: 1;
+  display: flex;
+  align-items: center;
+  min-height: 36px;
+  padding-inline: 4px;
   color: var(--muted-foreground);
+  font-size: var(--hq-text-support);
+  cursor: pointer;
+  border-radius: 6px;
+}
+.triage-details[open] summary svg {
+  transform: rotate(90deg);
+}
+.triage-details > div {
+  grid-column: 1/-1;
+  background: var(--muted);
+  border-radius: 6px;
+  padding: 12px;
+  display: grid;
+  gap: 6px;
+  font-size: var(--hq-text-support);
+}
+.triage-details p {
+  font-size: var(--hq-text-ui);
+}
+.triage-new {
+  font-size: var(--hq-text-support);
+  color: var(--hq-accent);
+  margin-left: 10px;
+  font-weight: 600;
+}
+.triage-choices button:disabled {
+  cursor: wait;
 }
 .attention-action {
   display: inline-flex;
@@ -245,57 +325,84 @@
 .attention-empty a {
   text-decoration: underline;
 }
-@media (max-width: 700px) {
-  .attention-metrics {
-    gap: 8px;
+
+@media (max-width: 1030px) {
+  .triage-entry {
+    grid-template-columns: minmax(0, 1fr) auto;
+    gap: 2px 8px;
+    padding: 9px 2px;
   }
-  .attention-metric {
-    padding: 12px 10px;
-    grid-template-columns: minmax(0, 1fr);
-    grid-template-rows: 5.2em auto;
-    gap: 4px;
+  .triage-repo,
+  .triage-issue {
+    grid-column: 1/-1;
   }
-  .attention-metric > strong {
-    grid-column: 1;
-    grid-row: 2;
+  .triage-details summary {
+    grid-column: 2;
+    grid-row: 3;
+  }
+  .triage-entry .attention-action {
     justify-self: start;
-    font-size: 1.625rem;
+    grid-column: 1;
+    grid-row: 3;
   }
-  .attention-metric-label {
-    flex-direction: column;
-    align-items: flex-start;
-    gap: 6px;
-  }
-  .attention-metric > span {
-    font-size: var(--hq-text-support);
-  }
-  .attention-metric > span:last-child {
+  .triage-repo:empty {
     display: none;
   }
+}
+@media (max-width: 700px) {
+  .attention-metrics {
+    gap: 4px;
+  }
+  .attention-metric {
+    padding: 6px;
+    gap: 4px;
+    font-size: var(--hq-text-support);
+  }
+  .attention-category-icon {
+    display: none;
+  }
+  .attention-toolbar {
+    gap: 5px;
+  }
+  .attention-search {
+    flex-basis: 100%;
+  }
   .attention-operations-heading {
-    align-items: flex-start;
-    flex-wrap: nowrap;
+    align-items: center;
   }
   .attention-operations-heading h2 {
     min-width: 0;
     flex: 1;
+    gap: 0;
   }
   .attention-operations-heading > button {
     flex-shrink: 0;
   }
-  .attention-row {
-    align-items: stretch;
-    flex-direction: column;
-    gap: 2px;
-    padding: 16px 12px;
-  }
-  .attention-action {
-    align-self: flex-start;
-  }
-  .attention-operations {
-    padding: 14px;
-  }
   .attention-pagination > span {
     flex-basis: 100%;
+  }
+  .triage-links {
+    gap: 2px 12px;
+  }
+  .triage-details summary,
+  .attention-action {
+    min-height: 44px;
+  }
+
+  .page-heading.triage-heading {
+    margin-bottom: 6px;
+    gap: 0;
+  }
+  .triage-heading .page-title {
+    margin: 0;
+  }
+  .attention-metrics {
+    margin-bottom: 2px;
+  }
+  .attention-operations h2 button {
+    flex-wrap: nowrap;
+  }
+  .attention-operations-heading {
+    flex-wrap: wrap;
   }
 }

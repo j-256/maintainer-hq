@@ -90,6 +90,7 @@ const RepositoryDetail = lazy(() =>
     default: module.RepositoryDetail,
   })),
 );
+const PullRequests = lazy(() => import("./pull-requests"));
 const OverviewView = lazy(() =>
   import("./overview").then((module) => ({ default: module.OverviewView })),
 );
@@ -232,6 +233,7 @@ export function App() {
           Skip to content
         </a>
         <WorkspaceNavigation
+          snapshot={data}
           workspaceId={workspaceId}
           workspaces={session.data?.workspaces ?? []}
           loading={session.isPending}
@@ -430,7 +432,15 @@ export function App() {
                     />
                     <Route
                       path="/overview"
-                      element={<OverviewView snapshot={data} />}
+                      element={
+                        <OverviewView key={data.workspace.id} snapshot={data} />
+                      }
+                    />
+                    <Route
+                      path="/pulls"
+                      element={
+                        <PullRequests key={data.workspace.id} snapshot={data} />
+                      }
                     />
                     <Route
                       path="/activity"

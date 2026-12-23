@@ -460,3 +460,77 @@ test("real Overview push updates a review without reloading the view or disturbi
   expect(calls).not.toContain("workspace_snapshot");
   expect(calls).not.toContain("activity_feed");
 });
+
+test("saves and restores one finding and navigates tasks by keyboard", async ({
+  page,
+}) => {
+  await populate(page);
+  await page.goto(BASE + "&q=Primary+hooks");
+  const row = page
+    .locator(".triage-entry")
+    .filter({ hasText: "Hook delivery exhausted retries" });
+  await row.locator("summary").click();
+  await row.getByRole("button", { name: "Acknowledge", exact: true }).click();
+  await expect(row).toHaveCount(0);
+  await page.reload();
+  await page.getByRole("button", { name: /^Saved [1-9]/ }).click();
+  await expect(row.getByText("Acknowledged", { exact: true })).toBeVisible();
+  await row.locator("summary").click();
+  await row.getByRole("button", { name: "Restore", exact: true }).click();
+  await expect(row).toHaveCount(0);
+  const button = page.getByRole("button", { name: "Search workspace" });
+  await button.click();
+  const input = page.getByRole("combobox", { name: "Search workspace" });
+  await expect(input).toBeFocused();
+  await page.keyboard.press("Escape");
+  await expect(button).toBeFocused();
+  await page.keyboard.press("Control+k");
+  await input.fill("failing");
+  await expect(
+    page.getByRole("option", { name: /Failing pull request checks/ }),
+  ).toBeVisible();
+  expect(
+    (await new AxeBuilder({ page }).include(".workspace-search").analyze())
+      .violations,
+  ).toEqual([]);
+  await input.press("Enter");
+  await expect(page).toHaveURL(/pulls\?workspace=development&filter=failing/);
+  await expect(
+    page.getByRole("button", { name: /Failing checks/ }),
+  ).toHaveAttribute("aria-pressed", "true");
+});
+
+test("a new failing head returns after snoozing the previous commit", async ({
+  page,
+}) => {
+  const { fixture } = await populate(page);
+  const observation = fixture.observations[0];
+  const head = (digit: string) =>
+    "https://github.com/" +
+    observation.name +
+    "/commit/" +
+    digit.repeat(40) +
+    "/checks";
+  observation.details.github!.headSha = "a".repeat(40);
+  const recorded = page.waitForResponse(
+    (response) =>
+      response.url().endsWith("/triage_update") &&
+      response.request().postDataJSON().change.action === "visit",
+  );
+  await page.goto(BASE);
+  expect((await recorded).ok()).toBe(true);
+  const row = (digit: string) =>
+    page
+      .locator(".triage-entry")
+      .filter({ has: page.locator('a[href="' + head(digit) + '"]') });
+  await row("a").locator("summary").click();
+  await row("a").getByRole("button", { name: "Snooze for 24 hours" }).click();
+  await expect(row("a")).toHaveCount(0);
+  observation.details.github!.headSha = "b".repeat(40);
+  await page.reload();
+  await page
+    .getByRole("button", { name: /New since last visit [1-9]/ })
+    .click();
+  await expect(row("b")).toBeVisible();
+  await expect(row("a")).toHaveCount(0);
+});

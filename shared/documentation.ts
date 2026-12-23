@@ -4,6 +4,7 @@ import { normalizeAppPathname } from "./app-pathname";
 export const DOCUMENTATION_ORIGIN = "https://docs.hq.lasers.app";
 
 const GUIDES: Record<string, { page: string; label: string }> = {
+  pulls: { page: "repository-work", label: "Pull requests" },
   overview: { page: "overview", label: "Overview" },
   activity: { page: "activity", label: "Activity" },
   projects: { page: "projects", label: "Projects" },

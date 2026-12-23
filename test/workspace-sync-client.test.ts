@@ -65,6 +65,7 @@ const delta: SyncDelta = {
 it("loads only the membership envelope for an unknown app route", () => {
   expect(routeScope("/unknown", null)).toEqual({ view: "workspace" });
   expect(VIEW_COLLECTIONS.workspace).toEqual([]);
+  expect(routeScope("/pulls", null)).toEqual({ view: "overview" });
   expect(routeScope("/", null)).toEqual({ view: "overview" });
 });
 it("keeps Releases separate from Activity, health observations and unrelated provider topics", () => {
