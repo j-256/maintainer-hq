@@ -14,6 +14,12 @@ import {
   workspaceAttention,
   type AttentionContext,
 } from "../shared/attention";
+import {
+  attentionKey,
+  triageGroups,
+  updateTriage,
+  TRIAGE_LIMITS,
+} from "../shared/triage";
 import { GITHUB_CHECK_KEYS } from "../shared/github-evidence";
 import { DEFAULT_GITHUB_SECURITY } from "../shared/github-requirements";
 import type { GitHubSource } from "../shared/github";
@@ -350,5 +356,81 @@ describe("Actionable workspace attention", () => {
         commands.attention_connection.readOnly,
       ).readOnlyHint,
     ).toBe(true);
+  });
+});
+
+describe("Daily triage", () => {
+  it("retains choices through repeated reads but reopens changed evidence", async () => {
+    const context = fixture();
+    const ci = build(context).find((item) => item.id.startsWith("ci:"))!;
+    const key = await attentionKey(ci);
+    expect(
+      await attentionKey({ ...ci, observedAt: new Date(NOW).toISOString() }),
+    ).toBe(key);
+    context.observations[0].details.github!.headSha = "b".repeat(40);
+    expect(
+      await attentionKey(build(context).find((item) => item.id === ci.id)!),
+    ).not.toBe(key);
+    const expired = ageAttention(ci, NOW + ATTENTION_LIMITS.DAY_MS);
+    expect(ageAttention(expired, NOW + ATTENTION_LIMITS.DAY_MS)).toEqual(
+      expired,
+    );
+    expect(await attentionKey(expired)).not.toBe(key);
+  });
+  it("links a known Dependabot count directly and records a changed count", async () => {
+    const context = fixture();
+    const evidence = context.observations[0].details;
+    const scanner = evidence.github!.checks.find(
+      (check) => check.key === "dependabot",
+    )!;
+    scanner.count = 2;
+    const finding = () =>
+      build(context).find((item) => item.id.startsWith("security:"))!;
+    const before = finding();
+    expect(before).toMatchObject({
+      title: "2 Dependabot alerts",
+      href: "https://github.com/example/repo/security/dependabot",
+    });
+    scanner.count = 1;
+    evidence.openFindings = 1;
+    expect(await attentionKey(finding())).not.toBe(await attentionKey(before));
+  });
+  it("groups equal coverage causes by source and tracking while retaining each member", () => {
+    const first = build().find((item) => item.coverageState)!;
+    const second = { ...first, id: "other", repositoryIds: ["other"] };
+    const repos = new Map([
+      ["repo", repository],
+      ["other", repository],
+    ]);
+    const groups = triageGroups(
+      [
+        first,
+        second,
+        { ...second, source: "Another connection" },
+        { ...second, reason: "A different cause" },
+      ],
+      repos,
+    );
+    expect(groups.map((group) => group.length)).toEqual([2, 1, 1]);
+    repos.set("other", { ...repository, classification: "reference" });
+    expect(triageGroups([first, second], repos)).toHaveLength(2);
+  });
+  it("expires a snooze on the server clock", () => {
+    const key = "a".repeat(32);
+    const saved = updateTriage(
+      { seen: null, marks: [], revision: 0 },
+      { action: "snooze", key },
+      NOW,
+    );
+    expect(saved.marks).toEqual([
+      { key, until: new Date(NOW + TRIAGE_LIMITS.SNOOZE_MS).toISOString() },
+    ]);
+    expect(
+      updateTriage(
+        { ...saved, revision: 1 },
+        { action: "visit", keys: [] },
+        NOW + TRIAGE_LIMITS.SNOOZE_MS,
+      ).marks,
+    ).toEqual([]);
   });
 });

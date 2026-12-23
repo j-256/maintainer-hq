@@ -17,6 +17,7 @@ export const COORDINATED_QUERY_OPTIONS = Object.freeze({
 const SOURCE_QUERIES = new Set([
   "repository-releases",
   "repository-work",
+  "workspace-pulls",
   "repository-dependencies",
   "dependencies",
   "dependabot-schedules",

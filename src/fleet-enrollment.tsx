@@ -240,12 +240,14 @@ function EnrollmentDiff({
 }
 
 export function FleetEnrollment({
+  onDiscovery,
   snapshot,
   initialReviewId,
   onReview,
   onClose,
   returnFocus,
 }: {
+  onDiscovery?: (result: FleetDiscoveryResult | null) => void;
   snapshot: Snapshot;
   initialReviewId: string | null;
   onReview: (id: string | null) => void;
@@ -533,6 +535,7 @@ export function FleetEnrollment({
       if (direction === "previous")
         setScopes((previous) => previous.slice(0, -1));
       setResult(next);
+      onDiscovery?.(next);
       if (direction !== "first") {
         heading.current?.focus({ preventScroll: true });
         scroll.current?.scrollTo({ top: 0 });
@@ -601,6 +604,7 @@ export function FleetEnrollment({
           signal,
         );
         pendingReview("fleet", workspaceId, exact.planId, false);
+        onDiscovery?.(null);
         hydrate({ ...exact, state: "applied", receipt: saved });
       } catch (error) {
         if (error instanceof RequestError && error.status === 409) {

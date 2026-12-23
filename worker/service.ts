@@ -45,6 +45,8 @@ import {
 import { GitHubJobs } from "./github-jobs";
 import { githubCoverage } from "./github-coverage";
 import { readReleases } from "./releases";
+import { readTriage, saveTriage } from "./triage";
+import { workspacePulls } from "./workspace-pulls";
 import { readRepositoryWork } from "./repository-work";
 import { listDependencies, readRepositoryDependencies } from "./dependencies";
 import { listDependabotSchedules, readRepositoryDependabot } from "./dependabot";
@@ -185,6 +187,15 @@ export class WorkspaceService {
   }
   repositoryDependencies(input: unknown) {
     return readRepositoryDependencies(this, input);
+  }
+  triageGet(input: unknown) {
+    return readTriage(this, input);
+  }
+  triageUpdate(input: unknown) {
+    return saveTriage(this, input);
+  }
+  workspacePulls(input: unknown) {
+    return workspacePulls(this, input);
   }
   repositoryWork(input: unknown) {
     return readRepositoryWork(this, input);

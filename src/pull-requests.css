@@ -1,0 +1,72 @@
+.fleet-pulls {
+  font-size: var(--hq-text-ui);
+  overflow-wrap: anywhere;
+}
+.fleet-pulls .page-heading {
+  flex-wrap: wrap;
+  gap: 10px;
+}
+.fleet-pulls .pull-note,
+.fleet-pulls li div {
+  color: var(--muted-foreground);
+  font-size: var(--hq-text-support);
+}
+.fleet-pulls p {
+  margin: 8px 0 14px;
+}
+.pull-filters,
+.fleet-pulls li div {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px 14px;
+  align-items: center;
+}
+.pull-filters {
+  margin-block: 14px;
+  gap: 6px;
+}
+.pull-filters button {
+  cursor: pointer;
+  padding: 8px 10px;
+  border-radius: 6px;
+}
+.pull-filters button:hover {
+  background: var(--muted);
+}
+.pull-filters button[aria-pressed="true"] {
+  background: var(--hq-accent-soft);
+  color: var(--hq-accent);
+  font-weight: 600;
+}
+.fleet-pulls li {
+  border-top: 1px solid var(--border);
+  padding-block: 12px;
+}
+.fleet-pulls li a {
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+.fleet-pulls .pull-title {
+  display: block;
+  font-weight: 600;
+  margin-block: 5px;
+  text-decoration: none;
+}
+.fleet-pulls .pull-title:hover {
+  text-decoration: underline;
+}
+.fleet-pulls details {
+  margin-top: 18px;
+}
+.fleet-pulls summary {
+  cursor: pointer;
+  font-weight: 600;
+  padding-block: 12px;
+}
+.fleet-pulls details button {
+  margin: 4px;
+  white-space: normal;
+  height: auto;
+  min-height: 36px;
+  max-width: 100%;
+}

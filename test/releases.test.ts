@@ -135,6 +135,43 @@ afterEach(() => {
   vi.unstubAllGlobals();
 });
 
+it("lists only authorized saved work for the matching repository and credential revision", async () => {
+  const fetcher = provider();
+  const filter = { workspaceId: "alpha" };
+  expect(await viewer.workspacePulls(filter)).toEqual({
+    samples: [],
+    next: null,
+  });
+  const work = await owner.repositoryWork(input());
+  const calls = fetcher.mock.calls.length;
+  const page = await viewer.workspacePulls(filter);
+  expect(page.samples).toMatchObject([
+    { repositoryId, sourceId: "github", pulls: work.evidence!.pulls },
+  ]);
+  expect(JSON.stringify(page)).not.toContain(F.token);
+  expect(
+    (
+      await viewer.workspacePulls({
+        ...filter,
+        after: { repositoryId, sourceId: "github" },
+      })
+    ).samples,
+  ).toEqual([]);
+  await expect(
+    viewer.workspacePulls({ workspaceId: "beta" }),
+  ).rejects.toMatchObject({ status: 404 });
+  runtime.GITHUB_CREDENTIALS = catalog().replace(F.token, F.token + "-other");
+  expect((await viewer.workspacePulls(filter)).samples).toEqual([]);
+  runtime.GITHUB_CREDENTIALS = catalog();
+  await bindings.HQ_DB.prepare(
+    "UPDATE repositories SET revision=revision+1 WHERE id=?",
+  )
+    .bind(repositoryId)
+    .run();
+  expect((await viewer.workspacePulls(filter)).samples).toEqual([]);
+  expect(fetcher).toHaveBeenCalledTimes(calls);
+});
+
 describe.each(["releases", "work"] as const)(
   "Workspace-scoped %s cache",
   (kind) => {

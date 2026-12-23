@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { withTriageKeys } from "../shared/triage";
 import { idSchema } from "../shared/domain";
 import {
   ATTENTION_LIMITS,
@@ -47,8 +48,15 @@ export async function readWorkspaceAttention(
     connections: view.records.connections ?? [],
   };
   const now = context.now();
+  const page = attentionPage(
+    workspaceAttention(records, now),
+    records,
+    filter,
+    now,
+  );
   const result = bounded({
-    ...attentionPage(workspaceAttention(records, now), records, filter, now),
+    ...page,
+    items: await withTriageKeys(page.items),
     generatedAt: new Date(now).toISOString(),
     operationalEvidenceIncluded: false,
   });
@@ -248,5 +256,6 @@ export async function readAttentionConnection(
     revision,
     readAt: new Date(now).toISOString(),
     ...result,
+    items: await withTriageKeys(result.items),
   });
 }

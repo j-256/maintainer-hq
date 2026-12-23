@@ -14,7 +14,7 @@ export function hookActorGuard(
   const roles =
     capability === CAPABILITY.ADMIN || capability === CAPABILITY.SECRETS
       ? ["owner"]
-      : capability === CAPABILITY.READ
+      : capability === CAPABILITY.READ || capability === CAPABILITY.PREFERENCES
         ? ["owner", "operator", "viewer"]
         : ["owner", "operator"];
   return {

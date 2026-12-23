@@ -180,6 +180,8 @@ import {
   personalCredentialRevokeInput,
 } from "./personal-credentials";
 import { importPlanInput, importApplyInput } from "./import";
+import { workspacePullsInput } from "./workspace-pulls";
+import { triageUpdateInput } from "./triage";
 import { updatePreferencesInput } from "./preferences";
 import {
   hookAssociationInput,
@@ -203,6 +205,24 @@ import { repositoryCoverageInput } from "./repository-coverage";
 import { dependabotInspectionInput, dependabotListInput } from "./dependabot";
 
 export const commands = {
+  triage_get: {
+    schema: workspaceInput,
+    method: "triageGet",
+    title: "Read your workspace visit and private triage choices",
+    readOnly: true,
+  },
+  triage_update: {
+    schema: triageUpdateInput,
+    method: "triageUpdate",
+    title: "Record a visit, acknowledge, snooze for a day, or restore a finding for yourself",
+    readOnly: false,
+  },
+  workspace_pulls: {
+    schema: workspacePullsInput,
+    method: "workspacePulls",
+    title: "Page saved pull request samples from active enrollments without contacting GitHub",
+    readOnly: true,
+  },
   dependabot_change_plan: {schema:dependabotChangePlanInput,method:"dependabotChangePlan",title:"Prepare an actor-bound review of schedule-only Git changes",readOnly:false},
   dependabot_change_review: {schema:dependabotChangeReviewInput,method:"dependabotChangeReview",title:"Read a saved Dependabot schedule review",readOnly:true},
   dependabot_change_apply: {schema:dependabotChangeApplyInput,method:"dependabotChangeApply",title:"Create the exact reviewed Dependabot pull request",readOnly:false},

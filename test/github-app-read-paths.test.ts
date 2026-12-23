@@ -645,6 +645,21 @@ describe.each(["token", "app"] as const)(
       expect(source.credentialConfigured).toBe(true);
       expect(allRequests).toEqual([]);
     });
+    it("limits fleet PR evidence to readable enrollments without provider requests", async () => {
+      evidenceMode = "work";
+      const result = await fixture.operator.repositoryWork(scope());
+      allRequests = [];
+      const read = () =>
+        fixture.operator.workspacePulls({ workspaceId: "alpha" });
+      expect((await read()).samples).toMatchObject([
+        { repositoryId, pulls: result.evidence!.pulls },
+      ]);
+      if (mode === "app") {
+        fixture.clock.now += 61000;
+        expect((await read()).samples).toEqual([]);
+      }
+      expect(allRequests).toEqual([]);
+    });
     it("keeps a cached-only inspection local while authority is unverified", async () => {
       const result = await fixture.operator.repositoryDependencies({
         ...scope(),

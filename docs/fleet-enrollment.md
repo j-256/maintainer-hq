@@ -5,7 +5,7 @@ description: Enroll GitHub repositories or reconcile renamed, transferred and ar
 
 # Review fleet enrollment
 
-As a workspace Owner, open **Repositories > Review enrollment**. You can add HQ records, update verified names and archive state, or change collection membership. These actions leave GitHub repositories and permissions alone.
+As a workspace Owner, open **Review enrollment** from **Overview** or **Repositories**. You can add HQ records, update verified names and archive state, or change collection membership. These actions leave GitHub repositories and permissions alone.
 
 ## Choose what to check
 
@@ -16,7 +16,7 @@ Select an enabled, configured GitHub source, choose a scope and press **Check Gi
 | Changes to HQ repositories | Enrolled workspace records, including repositories outside scheduled collection. |
 | Owner or organization catalog | Repositories visible to the source credential for the exact GitHub owner you enter. |
 
-Page through the results and check observation time and coverage. Missing, forbidden or incomplete reads cannot establish deletion or archive state. A provider cooldown shows when to retry.
+Page through the results and check observation time and coverage. Closing the dialog on Overview leaves a dated summary of the last checked page until you leave the view. Use **Review enrollment** again to check and select rows. Missing, forbidden or incomplete reads cannot establish deletion or archive state. A provider cooldown shows when to retry.
 
 ## Select and review
 

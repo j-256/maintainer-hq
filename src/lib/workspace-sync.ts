@@ -71,7 +71,7 @@ export function routeScope(
     view:
       pathname === "/dependencies" ? "dependencies" : pathname === "/repositories"
         ? "repositories"
-        : pathname === "/overview" || pathname === "/"
+        : pathname === "/overview" || pathname === "/pulls" || pathname === "/"
           ? "overview"
           : pathname === "/hooks"
             ? "hooks"

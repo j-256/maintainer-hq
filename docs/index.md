@@ -12,6 +12,7 @@ Use HQ to see which projects need attention and follow each finding back to its 
 | I want to... | Open this guide |
 | --- | --- |
 | Find a failed check or missing evidence | [Read the fleet overview](overview.md) |
+| Find failing PRs and review requests across repositories | [Pull requests](repository-work.md#check-pull-requests-across-repositories) |
 | Group repositories under a project | [Organize projects](projects.md) |
 | Collect CI and security results | [Connect GitHub](github.md) |
 | Check a hook delivery or endpoint | [Hooks](hooks.md) or [Monitoring](monitoring.md) |

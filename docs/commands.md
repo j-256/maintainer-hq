@@ -59,6 +59,7 @@ Private signing material uses the dedicated browser file input, CLI `github-app-
 
 | Task | Contract |
 | --- | --- |
+| Find work across repositories and save personal choices | [Overview and triage](overview.md#cli-and-mcp) and [pull request samples](repository-work.md#shared-command-and-bounds) |
 | Check linked resources or read saved operational coverage | `repository_coverage` starts the check. `repository_coverage_get` reads retained evidence and progress. [Repository operations](repositories.md#shared-commands-and-bounds) |
 | Review repository enrollment or group projects | [Fleet enrollment](fleet-enrollment.md), [project grouping](projects.md#organize-repositories-together), and [workspace transfers](project-transfers.md) |
 | Inspect credentials or review maintenance PRs | `repository_credential_coverage` inspects grants without a provider call. [Credential coverage](dependencies.md#inspect-repository-credential-coverage) and [Dependabot schedules](dependencies.md#dependabot-schedules) |

@@ -469,3 +469,22 @@ test("viewers cannot open discovery or use a saved review to bypass the owner ga
     [],
   );
 });
+
+test("Overview keeps a scoped discovery summary without applying enrollment", async ({
+  page,
+}) => {
+  const state = await fleetFixture(page);
+  await page.goto("/overview?workspace=development");
+  await page
+    .getByRole("button", { name: "Review enrollment", exact: true })
+    .click();
+  await choose(page, "Discovery GitHub source", "Read-only fleet source");
+  await page.getByRole("button", { name: "Check GitHub", exact: true }).click();
+  await expect(
+    page.getByRole("checkbox", { name: "Select example/renamed", exact: true }),
+  ).toBeVisible();
+  await page.keyboard.press("Escape");
+  await page.getByText(/Last enrollment page/).click();
+  await expect(page.getByText(/example\/discovered-01/)).toBeVisible();
+  expect(state.applyInputs).toEqual([]);
+});

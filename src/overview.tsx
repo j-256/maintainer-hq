@@ -1,8 +1,7 @@
-import { useEffect, useRef, useState } from "react";
+import { lazy, Suspense, useEffect, useRef, useState } from "react";
 import { useQueries } from "@tanstack/react-query";
 import { Link, useSearchParams } from "react-router-dom";
 import {
-  ArrowUpRight,
   ChevronLeft,
   ChevronRight,
   CircleX,
@@ -13,20 +12,28 @@ import {
   Search,
   Unplug,
 } from "lucide-react";
-import type { Snapshot } from "../shared/domain";
+import { CAPABILITY, type Snapshot } from "../shared/domain";
 import {
   ATTENTION_CATEGORIES,
   ATTENTION_LABELS,
   ATTENTION_LIMITS,
   attentionHref,
-  attentionPage,
+  attentionResults,
+  ageAttention,
   workspaceAttention,
   type AttentionConnection,
-  type AttentionItem,
 } from "../shared/attention";
 import { operationalItem } from "../shared/attention-operations";
 import { Button } from "./components/ui/button";
-import { StatusBadge } from "./components/ui/status";
+import { TriageGroup } from "./triage-row";
+import { useTriage } from "./use-triage";
+import { usePulls } from "./use-pulls";
+import { triageGroups, TRIAGE_LIMITS } from "../shared/triage";
+import { pullAttention } from "../shared/workspace-pulls";
+import {
+  FLEET_REVIEW_PARAM,
+  type FleetDiscoveryResult,
+} from "../shared/fleet-discovery";
 import { Input } from "./components/ui/input";
 import { Disclosure } from "./components/ui/disclosure";
 import { command, RequestError } from "./lib/api";
@@ -63,115 +70,9 @@ function useAttentionClock() {
   return now;
 }
 
-function AttentionRow({
-  item,
-  snapshot,
-}: {
-  item: AttentionItem;
-  snapshot: Snapshot;
-}) {
-  const dates = useDateTime();
-  const repositories = item.repositoryIds.flatMap(
-    (id) =>
-      snapshot.repositories.find((repository) => repository.id === id) ?? [],
-  );
-  const projects = item.projectIds.flatMap(
-    (id) => snapshot.projects.find((project) => project.id === id) ?? [],
-  );
-  const external = item.href.startsWith("https://");
-  const action = (
-    <>
-      {item.action}
-      <ArrowUpRight size={15} aria-hidden="true" />
-    </>
-  );
-  return (
-    <li
-      className="attention-row"
-      data-category={item.category}
-      data-tone={ATTENTION_PRESENTATION[item.category].tone}
-    >
-      <div className="attention-row-main">
-        <div className="attention-row-heading">
-          <h2>{item.title}</h2>
-          <StatusBadge tone={ATTENTION_PRESENTATION[item.category].tone}>
-            {ATTENTION_LABELS[item.category]}
-          </StatusBadge>
-          {item.severity === "critical" ? (
-            <StatusBadge tone="danger">Critical</StatusBadge>
-          ) : null}
-        </div>
-        <div className="attention-context">
-          {projects.map((project) => (
-            <Link
-              key={project.id}
-              to={attentionHref(
-                "/projects/" + project.id,
-                snapshot.workspace.id,
-              )}
-            >
-              {project.name}
-              {project.importance !== "standard"
-                ? " / " + project.importance + " importance"
-                : ""}
-            </Link>
-          ))}
-          {repositories.map((repository) => (
-            <Link
-              key={repository.id}
-              to={attentionHref(
-                "/repositories/" + repository.id,
-                snapshot.workspace.id,
-              )}
-            >
-              {repository.fullName}
-            </Link>
-          ))}
-          {item.resourceKey ? <span>{item.resourceKey}</span> : null}
-          {!projects.length && !repositories.length ? (
-            <span>
-              {item.resourceKey
-                ? "Not linked to a project or repository"
-                : "Connection-wide context"}
-            </span>
-          ) : null}
-        </div>
-        <p>{item.reason}</p>
-        {item.source || item.observedAt ? (
-          <div className="attention-provenance">
-            {item.source ? <span>{item.source}</span> : null}
-            {item.observedAt ? (
-              <span>
-                Observed{" "}
-                <time
-                  dateTime={item.observedAt}
-                  title={dates.tooltip(item.observedAt)}
-                >
-                  {dates.dateTime(item.observedAt)}
-                </time>
-              </span>
-            ) : null}
-          </div>
-        ) : null}
-      </div>
-      {external ? (
-        <a
-          className="attention-action"
-          href={item.href}
-          target="_blank"
-          rel="noreferrer"
-          aria-label={item.action + " (opens in a new tab)"}
-        >
-          {action}
-        </a>
-      ) : (
-        <Link className="attention-action" to={item.href}>
-          {action}
-        </Link>
-      )}
-    </li>
-  );
-}
+const Enrollment = lazy(() =>
+  import("./fleet-enrollment").then((m) => ({ default: m.FleetEnrollment })),
+);
 
 export function OverviewView({ snapshot }: { snapshot: Snapshot }) {
   const [params, setParams] = useSearchParams();
@@ -180,6 +81,13 @@ export function OverviewView({ snapshot }: { snapshot: Snapshot }) {
   const now = useAttentionClock();
   const summaryRef = useRef<HTMLParagraphElement>(null);
   const workspaceId = snapshot.workspace.id;
+  const [enrolling, setEnrolling] = useState(false);
+  const [discovery, setDiscovery] = useState<FleetDiscoveryResult | null>(null);
+  const enrollmentButton = useRef<HTMLButtonElement>(null);
+  const canEnroll =
+    snapshot.capabilities.includes(CAPABILITY.ADMIN) &&
+    snapshot.capabilities.includes(CAPABILITY.EDIT);
+  const pulls = usePulls(snapshot, now);
   const category =
     ATTENTION_CATEGORIES.find((value) => value === params.get("attention")) ??
     "all";
@@ -272,12 +180,69 @@ export function OverviewView({ snapshot }: { snapshot: Snapshot }) {
       ),
     ];
   });
-  const result = attentionPage(
-    [...workspaceAttention(snapshot, now), ...operationItems],
+  const pending = queries.some((query) => query.isPending);
+  const refreshing = queries.some((query) => query.isFetching);
+  const all = [
+    ...workspaceAttention(snapshot, now),
+    ...pullAttention(pulls.pulls),
+    ...operationItems,
+  ].map((i) => ageAttention(i, now));
+  const view = params.get("triage");
+  const triage = useTriage(
     snapshot,
-    { category, search, page: Math.floor(page) },
+    all,
+    !refreshing &&
+      !pulls.query.isFetching &&
+      !pulls.query.error &&
+      !params.get("tracking") &&
+      !search &&
+      category === "all" &&
+      !view &&
+      connectionPage === 1,
     now,
   );
+  const repos = new Map(snapshot.repositories.map((r) => [r.id, r]));
+  const scope = params.get("tracking") ?? "";
+  const tracking = ["maintained", "watchlist", "reference"].includes(scope)
+    ? scope
+    : "";
+  const scoped = all.filter(
+    (item) =>
+      !tracking ||
+      item.repositoryIds.some(
+        (id) => repos.get(id)?.classification === tracking,
+      ),
+  );
+  const saved = scoped.filter((item) => !!triage.status(item).mark);
+  const active = scoped.filter((item) => !triage.status(item).mark);
+  const fresh = active.filter((item) => triage.status(item).isNew);
+  const showing = view === "saved" ? saved : view === "new" ? fresh : active;
+  const { filtered, counts } = attentionResults(
+    showing,
+    snapshot,
+    { category, search },
+    now,
+  );
+  const groups = triageGroups(filtered, repos);
+  const pages = Math.max(
+    1,
+    Math.ceil(groups.length / ATTENTION_LIMITS.PAGE_SIZE),
+  );
+  const currentPage = Math.min(pages, Math.floor(page));
+  const offset = (currentPage - 1) * ATTENTION_LIMITS.PAGE_SIZE;
+  const result = {
+    counts,
+    total: filtered.length,
+    items: groups.slice(offset, offset + ATTENTION_LIMITS.PAGE_SIZE),
+    page: currentPage,
+    pages,
+  };
+  const hasFilters = !!(tracking || view || search || category !== "all");
+  const failedSources = selected.filter((_, index) => queries[index].error);
+  const differences =
+    discovery?.candidates.filter((c) =>
+      ["new", "changed", "conflict"].includes(c.state),
+    ) ?? [];
   function navigate(fields: Record<string, string | null>, focus = false) {
     const next = new URLSearchParams(params);
     for (const [key, value] of Object.entries(fields)) {
@@ -287,24 +252,32 @@ export function OverviewView({ snapshot }: { snapshot: Snapshot }) {
     setParams(next, { replace: "q" in fields, preventScrollReset: true });
     if (focus) requestAnimationFrame(() => summaryRef.current?.focus());
   }
-  const pending = queries.some((query) => query.isPending);
-  const refreshing = queries.some((query) => query.isFetching);
   return (
     <>
-      <div className="page-heading">
+      <div className="page-heading triage-heading">
         <div>
           <h1 className="page-title">
             <LayoutDashboard size={24} aria-hidden="true" />
             Overview
           </h1>
         </div>
-        <Link
-          className="quiet-link"
-          to={attentionHref("/repositories", workspaceId)}
-        >
-          View repositories
-          <ArrowUpRight size={15} aria-hidden="true" />
-        </Link>
+        <div className="triage-links">
+          <Link
+            to={attentionHref("/repositories", workspaceId, {
+              filter: "attention",
+              sort: "attention",
+              classification: "maintained",
+            })}
+          >
+            Maintained repos
+          </Link>
+          <Link to={attentionHref("/pulls", workspaceId)}>Pull requests</Link>
+          {canEnroll ? (
+            <button ref={enrollmentButton} onClick={() => setEnrolling(true)}>
+              Review enrollment
+            </button>
+          ) : null}
+        </div>
       </div>
       <div
         className="attention-metrics"
@@ -338,6 +311,245 @@ export function OverviewView({ snapshot }: { snapshot: Snapshot }) {
           );
         })}
       </div>
+      {canEnroll &&
+      (enrolling ||
+        params.has(FLEET_REVIEW_PARAM) ||
+        params.get("enroll") === "1") ? (
+        <Suspense fallback={<p role="status">Loading enrollment...</p>}>
+          <Enrollment
+            snapshot={snapshot}
+            initialReviewId={params.get(FLEET_REVIEW_PARAM)}
+            onDiscovery={setDiscovery}
+            returnFocus={enrollmentButton.current}
+            onReview={(id) => {
+              setEnrolling(true);
+              navigate({ [FLEET_REVIEW_PARAM]: id });
+            }}
+            onClose={() => {
+              setEnrolling(false);
+              if (params.has(FLEET_REVIEW_PARAM) || params.has("enroll"))
+                navigate({ [FLEET_REVIEW_PARAM]: null, enroll: null });
+            }}
+          />
+        </Suspense>
+      ) : null}
+      {canEnroll &&
+      discovery?.evidence &&
+      snapshot.connections.some(
+        (c) =>
+          c.id === discovery.source.id &&
+          c.revision === discovery.source.revision,
+      ) ? (
+        <details className="triage-group">
+          <summary>
+            Last enrollment page /{" "}
+            {discovery.scope.kind === "owner"
+              ? discovery.scope.owner
+              : "HQ inventory"}{" "}
+            / {differences.length} differences,{" "}
+            {
+              discovery.candidates.filter((c) => c.state === "unavailable")
+                .length
+            }{" "}
+            unavailable
+          </summary>
+          <p>
+            {discovery.source.name} / Checked{" "}
+            {dates.dateTime(discovery.evidence.observedAt)}.{" "}
+            {discovery.nextScope ? "More pages available. " : ""}Use Review
+            enrollment to check again before making changes.
+          </p>
+          {differences.map((c) => (
+            <p key={c.key}>
+              {c.repository?.fullName ?? c.lookupFullName} {c.state}{" "}
+              {c.provider?.fullName} {c.provider?.archived ? "(archived)" : ""}
+            </p>
+          ))}
+        </details>
+      ) : null}
+      {failedSources.map((source) => (
+        <p key={source.id} className="triage-warning">
+          {source.name} unavailable.{" "}
+          <Link
+            to={attentionHref(
+              source.provider === "hookrelay" ? "/hooks" : "/monitoring",
+              workspaceId,
+              { connection: source.id },
+            )}
+          >
+            Check connection and credentials
+          </Link>
+        </p>
+      ))}
+      {triage.error ? (
+        <p role="alert">
+          Personal choices could not be synchronized.{" "}
+          <button className="quiet-link" onClick={triage.retry}>
+            Reload choices
+          </button>
+        </p>
+      ) : null}
+      <div className="attention-toolbar">
+        <div className="attention-search">
+          <Search size={16} aria-hidden="true" />
+          <Input
+            aria-label="Search attention"
+            value={search}
+            placeholder="Search project, repository or reason"
+            onChange={(event) =>
+              navigate({ q: event.target.value, page: null })
+            }
+            maxLength={160}
+          />
+        </div>
+        <Button
+          variant={category === "all" && !view ? "secondary" : "outline"}
+          aria-pressed={category === "all" && !view}
+          onClick={() =>
+            navigate({
+              attention: null,
+              triage: null,
+              tracking: null,
+              page: null,
+            })
+          }
+        >
+          All attention
+        </Button>
+        <select
+          className="triage-tracking"
+          aria-label="Tracking scope"
+          value={tracking ?? ""}
+          onChange={(e) => navigate({ tracking: e.target.value, page: null })}
+        >
+          <option value="">All tracking</option>
+          <option value="maintained">Maintained</option>
+          <option value="watchlist">Watchlist</option>
+          <option value="reference">Reference</option>
+        </select>
+        <Button
+          variant={view === "new" ? "secondary" : "ghost"}
+          aria-pressed={view === "new"}
+          onClick={() =>
+            navigate({ triage: view === "new" ? null : "new", page: null })
+          }
+        >
+          New since last visit {fresh.length}
+        </Button>
+        <Button
+          variant={view === "saved" ? "secondary" : "ghost"}
+          aria-pressed={view === "saved"}
+          onClick={() =>
+            navigate({ triage: view === "saved" ? null : "saved", page: null })
+          }
+        >
+          Saved {saved.length}
+        </Button>
+        {hasFilters ? (
+          <Button
+            variant="ghost"
+            onClick={() =>
+              navigate({
+                q: null,
+                attention: null,
+                triage: null,
+                tracking: null,
+                page: null,
+              })
+            }
+          >
+            Clear filters
+          </Button>
+        ) : null}
+      </div>
+      <p
+        className="attention-results"
+        ref={summaryRef}
+        role="status"
+        tabIndex={-1}
+      >
+        <span>
+          {result.total
+            ? `${result.total} attention items in ${groups.length} groups`
+            : "No matching attention items"}
+          {pending ? " / Checking operational previews" : ""}
+        </span>
+        <Link to={attentionHref("/pulls", workspaceId)}>
+          PR samples /{" "}
+          {pulls.query.error
+            ? "Read failed"
+            : pulls.query.isLoading
+              ? "Loading"
+              : pulls.current +
+                " of " +
+                pulls.active +
+                " active repositories current"}
+          {pulls.limited ? " (partial)" : ""}
+        </Link>
+      </p>
+      {result.items.length ? (
+        <ul className="overview-attention-list" aria-label="Attention items">
+          {result.items.map((items) => (
+            <TriageGroup
+              items={items}
+              key={items[0].id}
+              snapshot={snapshot}
+              triage={triage}
+            />
+          ))}
+        </ul>
+      ) : (
+        <div className="attention-empty">
+          <h2>
+            {search
+              ? "No matches"
+              : view === "saved"
+                ? "No acknowledged or snoozed items"
+                : view === "new"
+                  ? triage.hasVisit
+                    ? "No new items"
+                    : "No previous visit to compare"
+                  : category === "review"
+                    ? "No overdue reviews"
+                    : category === "coverage"
+                      ? "No coverage gaps in this view"
+                      : "No observed problems in this view"}
+          </h2>
+          <p>
+            {search
+              ? "Try a project, repository or a shorter search."
+              : view === "saved"
+                ? "Open Details on a finding to acknowledge or snooze it."
+                : "Evidence may be missing or incomplete. Check coverage and saved items."}
+          </p>
+          <Link to={attentionHref("/settings/github", workspaceId)}>
+            Inspect GitHub evidence coverage
+          </Link>
+        </div>
+      )}
+      <nav className="attention-pagination" aria-label="Attention pagination">
+        <span>
+          Page {result.page} of {result.pages}
+        </span>
+        <div>
+          <Button
+            variant="outline"
+            disabled={result.page === 1}
+            onClick={() => navigate({ page: String(result.page - 1) }, true)}
+          >
+            <ChevronLeft size={16} aria-hidden="true" />
+            Previous
+          </Button>
+          <Button
+            variant="outline"
+            disabled={result.page === result.pages}
+            onClick={() => navigate({ page: String(result.page + 1) }, true)}
+          >
+            Next
+            <ChevronRight size={16} aria-hidden="true" />
+          </Button>
+        </div>
+      </nav>
       <section
         className="attention-operations"
         aria-label="Operational previews"
@@ -506,101 +718,33 @@ export function OverviewView({ snapshot }: { snapshot: Snapshot }) {
           ) : null}
         </div>
       </section>
-      <div className="attention-toolbar">
-        <div className="attention-search">
-          <Search size={16} aria-hidden="true" />
-          <Input
-            aria-label="Search attention"
-            value={search}
-            placeholder="Search project, repository or reason"
-            onChange={(event) =>
-              navigate({ q: event.target.value, page: null })
-            }
-            maxLength={160}
-          />
-        </div>
-        <Button
-          variant={category === "all" ? "secondary" : "outline"}
-          aria-pressed={category === "all"}
-          onClick={() => navigate({ attention: null, page: null })}
+      <div className="triage-foot">
+        <Link to={attentionHref("/settings/github", workspaceId)}>
+          GitHub coverage
+        </Link>
+        <Link
+          to={attentionHref("/dependencies", workspaceId, {
+            view: "schedules",
+          })}
         >
-          All attention
-        </Button>
-        {search || category !== "all" ? (
-          <Button
-            variant="ghost"
-            onClick={() => navigate({ q: null, attention: null, page: null })}
-          >
-            Clear filters
-          </Button>
-        ) : null}
+          Dependabot schedules
+        </Link>
+        <Link to={attentionHref("/repositories", workspaceId)}>
+          View repositories
+        </Link>
       </div>
-      <p
-        className="attention-results"
-        ref={summaryRef}
-        role="status"
-        tabIndex={-1}
-      >
-        {result.total
-          ? `${result.offset + 1}-${result.offset + result.items.length} of ${result.total} attention items`
-          : "No matching attention items"}
-        {pending ? " / Checking operational previews" : ""}
-      </p>
-      {result.items.length ? (
-        <ul className="overview-attention-list" aria-label="Attention items">
-          {result.items.map((item) => (
-            <AttentionRow item={item} snapshot={snapshot} key={item.id} />
-          ))}
-        </ul>
-      ) : (
-        <div className="attention-empty">
-          <h2>
-            {search
-              ? "No matches"
-              : category === "review"
-                ? "No overdue reviews"
-                : category === "coverage"
-                  ? "No coverage gaps in this view"
-                  : "No observed problems in this view"}
-          </h2>
-          <p>
-            {search
-              ? "Try a project, repository or a shorter search."
-              : "No matching items does not establish an all-clear. Evidence may be missing or incomplete."}
-          </p>
-          <Link to={attentionHref("/settings/github", workspaceId)}>
-            Inspect GitHub evidence coverage
-          </Link>
-        </div>
-      )}
-      <nav className="attention-pagination" aria-label="Attention pagination">
-        <span>
-          Page {result.page} of {result.pages}
-        </span>
-        <div>
-          <Button
-            variant="outline"
-            disabled={result.page === 1}
-            onClick={() => navigate({ page: String(result.page - 1) }, true)}
-          >
-            <ChevronLeft size={16} aria-hidden="true" />
-            Previous
-          </Button>
-          <Button
-            variant="outline"
-            disabled={result.page === result.pages}
-            onClick={() => navigate({ page: String(result.page + 1) }, true)}
-          >
-            Next
-            <ChevronRight size={16} aria-hidden="true" />
-          </Button>
-        </div>
-      </nav>
+      {all.length > TRIAGE_LIMITS.SEEN ? (
+        <p>Visit comparison is limited to {TRIAGE_LIMITS.SEEN} findings.</p>
+      ) : null}
       <Disclosure title="About these statuses" icon={CircleHelp}>
         <p>
           Problems come from observed evidence. Reviews are overdue decisions.
           Coverage gaps identify missing or incomplete evidence. Fresh evidence
-          is required to verify repository health.
+          is required to verify repository health. Critical incidents and
+          project importance come first, then visibility, CI, and operational
+          failures. Open Details to acknowledge or snooze a finding privately.
+          Changed findings return automatically. Saved items remain available
+          under Saved.
         </p>
       </Disclosure>
     </>

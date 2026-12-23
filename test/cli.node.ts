@@ -70,6 +70,9 @@ const attentionInputs = {
     planId: "review",
     fingerprint: "a".repeat(64),
   },
+  workspace_pulls: { workspaceId: "alpha", after: { repositoryId: "repo", sourceId: "source" } },
+  triage_get: { workspaceId: "alpha" },
+  triage_update: { workspaceId: "alpha", revision: 1, change: { action: "acknowledge", key: "a".repeat(32) } },
   workspace_attention: {
     workspaceId: "alpha",
     category: "coverage",
@@ -281,7 +284,7 @@ test("the real stdio MCP shares the service transport, schemas and exact goal pa
     await client.connect(transport);
     const list = await client.listTools();
     for (const [name, command] of Object.entries(commands).filter(([name]) =>
-      /^(dependabot_|repository_dependabot|projects_organize_|expectations_|hooks_|monitoring_|resource_repositories|repository_resources|repository_context|repository_coverage|github_coverage|workspace_attention|attention_connection)/.test(
+      /^(dependabot_|repository_dependabot|projects_organize_|expectations_|hooks_|monitoring_|resource_repositories|repository_resources|repository_context|repository_coverage|github_coverage|triage_|workspace_pulls|workspace_attention|attention_connection)/.test(
         name,
       ),
     )) {
@@ -361,7 +364,7 @@ test("the real CLI sends bounded coverage, attention, expectation and organizati
 test("schemas need no URL, and command names are bounded", () => {
   assert.equal(cli(["schema", "goal_sync"]).status, 0);
   for (const name of Object.keys(commands).filter((name) =>
-    /^(hooks_|monitoring_|resource_repositories|repository_resources|repository_context|repository_coverage|github_coverage|workspace_attention|attention_connection)/.test(
+    /^(hooks_|monitoring_|resource_repositories|repository_resources|repository_context|repository_coverage|github_coverage|triage_|workspace_pulls|workspace_attention|attention_connection)/.test(
       name,
     ),
   )) {
