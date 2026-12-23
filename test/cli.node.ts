@@ -389,6 +389,8 @@ test("schemas need no URL, and command names are bounded", () => {
   for (const name of [
     "github_source_enroll",
     "github_source_update",
+    "github_source_delete_plan",
+    "github_source_delete_apply",
     "github_source_get",
     "github_credentials_list",
     "github_refresh",

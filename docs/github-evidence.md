@@ -37,6 +37,8 @@ Owners select the credential, enrolled repositories, collection interval, and fr
 | Disable the source or replace credentials | Expires incompatible evidence |
 | Shorten freshness | Can advance expiry. Extending freshness or re-enabling collection cannot revive expired observations. |
 
+For [connection deletion](github.md#delete-a-connection) from the CLI or MCP, call `github_source_delete_plan` with `workspaceId`, `sourceId`, and the current `revision`. Review the repository names and account checks. The same owner must call `github_source_delete_apply` with `workspaceId`, `planId`, and `fingerprint` within five minutes. Retry an interrupted apply with the same inputs to recover the receipt. A changed connection or account policy requires a fresh review. The deleted GitHub source ID stays reserved to prevent delayed requests from recreating the connection.
+
 **GitHub App.** Accept the workspace grant for the exact repositories and capabilities. Provider authority and local grant/key revisions govern renewal. Tokens stay in bounded process memory. [GitHub Apps](github-apps.md)
 
 **Manual credential.** Use protected input to set the private `GITHUB_CREDENTIALS` catalog. Each reference has exactly `workspaceId`, `name`, and server-only `token`. Owners see reference names. D1 uses a digest for job identity and shared cooldowns. Disable affected sources, rotate the binding, then re-enable them. Grant only the [reads required by the collector](#references).

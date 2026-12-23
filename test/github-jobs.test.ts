@@ -182,6 +182,83 @@ beforeEach(async () => {
 });
 afterEach(() => vi.restoreAllMocks());
 
+describe("Reviewed GitHub connection deletion", () => {
+  const plan = () => service.githubSourceDeletePlan({ ...sourceInput, revision: 1 });
+  const review = async () => {
+    const { planId, fingerprint } = await plan();
+    return { workspaceId: WORKSPACE, planId, fingerprint };
+  };
+
+  it("removes only the reviewed source, including queued work, and replays one receipt", async () => {
+    const neighbor = { ...sourceInput, sourceId: "neighbor" };
+    await service.githubSourceEnroll({ ...neighbor, source: fields() });
+    await service.githubRefresh(refresh());
+    await run();
+    expect(await service.observations({ workspaceId: WORKSPACE })).toHaveLength(1);
+    now += LIMITS.MANUAL_INTERVAL_MS + 1;
+    await service.githubRefresh(refresh("queued"));
+    const preview = await plan();
+    expect(preview).toMatchObject({ name: "GitHub", enabled: true, repositories: ["example/first"], account: null });
+    expect(JSON.stringify(preview)).not.toContain(TOKEN);
+    const input = { workspaceId: WORKSPACE, planId: preview.planId, fingerprint: preview.fingerprint };
+    const apply = () => service.githubSourceDeleteApply(input);
+    const [first, second] = await Promise.all([apply(), apply()]);
+    expect(second).toEqual(first);
+    expect(await apply()).toEqual(first);
+    expect(await service.observations({ workspaceId: WORKSPACE })).toEqual([]);
+    await expect(service.githubSourceGet(sourceInput)).rejects.toMatchObject({ code: "not_found" });
+    expect(await service.githubSourceGet(neighbor)).toMatchObject({ credentialConfigured: true, repositoryIds: [repositoryId] });
+    const count = async (sql: string) => bindings.HQ_DB.prepare("SELECT count(*) FROM " + sql).first<number>("count(*)");
+    expect(await count("github_refreshes")).toBe(0);
+    expect(await count("github_refresh_items")).toBe(0);
+    expect(await count("repositories")).toBe(2);
+    expect(await count("activity WHERE type='github.source.deleted'")).toBe(1);
+    expect(await count("activity WHERE type='github.source.enrolled'")).toBe(2);
+    await expect(service.githubSourceEnroll({ ...sourceInput, source: fields() })).rejects.toMatchObject({ code: "revision_conflict" });
+    expect(commandAnnotations("github_source_delete_apply", false)).toMatchObject({ destructiveHint: true, idempotentHint: true });
+  });
+
+  it("rejects unauthorized, substituted, stale, and expired reviews", async () => {
+    const input = await review();
+    const actor = (subject: string) => new WorkspaceService(runtime, { subject, displayName: subject }, false, () => now);
+    for (const subject of ["operator", "viewer", "other"]) {
+      const status = subject === "other" ? 404 : 403;
+      await expect(actor(subject).githubSourceDeletePlan({ ...sourceInput, revision: 1 })).rejects.toMatchObject({ status });
+      await expect(actor(subject).githubSourceDeleteApply(input)).rejects.toMatchObject({ status });
+    }
+    await bindings.HQ_DB.prepare("UPDATE members SET role='owner' WHERE subject='operator'").run();
+    await expect(actor("operator").githubSourceDeleteApply(input)).rejects.toMatchObject({ status: 409 });
+    await expect(actor("other").githubSourceDeleteApply({ ...input, workspaceId: "beta" })).rejects.toMatchObject({ status: 409 });
+    await expect(service.githubSourceDeleteApply({ ...input, fingerprint: "0".repeat(64) })).rejects.toMatchObject({ status: 409 });
+    now += WORKSPACE_LIMITS.PLAN_TTL_MS;
+    await expect(service.githubSourceDeleteApply(input)).rejects.toMatchObject({ status: 409 });
+    const stale = await review();
+    await service.githubSourceSetEnabled({ ...sourceInput, revision: 1, enabled: false });
+    await expect(service.githubSourceDeleteApply(stale)).rejects.toMatchObject({ status: 409 });
+    expect(await service.githubSourceGet(sourceInput)).toMatchObject({ revision: 2 });
+  });
+
+  it("checks independent account revisions and rolls back an interrupted delete", async () => {
+    await bindings.HQ_DB.prepare(`INSERT INTO github_account_sync
+      (workspace_id,source_id,revision,owner,mode,subject,member_revision,source_revision,credential_hash,baseline_json,records_json,checked_at)
+      VALUES ('alpha','github',1,'example','review','owner',1,1,'fixture','[]','[]','2026-01-01')`).run();
+    const stale = await review();
+    await bindings.HQ_DB.prepare("UPDATE github_account_sync SET revision=2,mode='manual'").run();
+    await expect(service.githubSourceDeleteApply(stale)).rejects.toMatchObject({ status: 409 });
+    const input = await review();
+    await bindings.HQ_DB.prepare("CREATE TRIGGER stop_delete BEFORE DELETE ON connections BEGIN SELECT RAISE(ABORT,'interrupted'); END").run();
+    try {
+      await expect(service.githubSourceDeleteApply(input)).rejects.toThrow();
+      expect(await service.githubSourceGet(sourceInput)).toMatchObject({ revision: 1 });
+      expect(await bindings.HQ_DB.prepare("SELECT 1 FROM activity WHERE type='github.source.deleted'").first()).toBeNull();
+    } finally {
+      await bindings.HQ_DB.prepare("DROP TRIGGER stop_delete").run();
+    }
+    await service.githubSourceDeleteApply(input);
+    expect(await bindings.HQ_DB.prepare("SELECT 1 FROM github_account_sync").first()).toBeNull();
+  });
+});
+
 describe("Workspace-owned GitHub sources", () => {
   it("bounds source selection at one hundred unique repositories", () => {
     const repositoryIds = Array.from(

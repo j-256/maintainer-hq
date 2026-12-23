@@ -55,7 +55,9 @@ async function settle(page: Page) {
     await Promise.all(
       element
         .getAnimations({ subtree: true })
-        .map((animation) => animation.finished),
+        .map((animation) => animation.finished.catch((error) => {
+          if (error.name !== "AbortError") throw error;
+        })),
     );
   });
 }
@@ -665,6 +667,7 @@ test("GitHub settings remain accessible on mobile in both themes and explain vie
     name,
     exact: true,
   });
+  await expect(card.getByRole("button", { name: "Delete connection" })).toHaveCount(0);
   await expect(
     card.getByRole("button", { name: "Edit connection" }),
   ).toBeDisabled();
@@ -675,3 +678,47 @@ test("GitHub settings remain accessible on mobile in both themes and explain vie
     card.getByRole("button", { name: "Refresh history" }),
   ).toBeEnabled();
 });
+
+for (const [theme, width] of [["light", 1280], ["dark", 390]] as const) {
+  test("review and delete a GitHub connection in " + theme, async ({ page, request }) => {
+    const repo = await repository(request);
+    const sourceId = crypto.randomUUID();
+    const name = "Delete fixture " + sourceId;
+    await api(request, "github_source_enroll", {
+      workspaceId, sourceId, source: fields(repo.id, name),
+    });
+    await page.addInitScript((theme) => localStorage.setItem("hq.theme.v1", theme), theme);
+    await page.setViewportSize({ width, height: 844 });
+    await page.goto("/settings/github?view=connections");
+    const card = page.getByRole("article", { name });
+    const trigger = card.getByRole("button", { name: "Delete connection" });
+    await trigger.focus();
+    await page.keyboard.press("Enter");
+    const dialog = page.getByRole("alertdialog");
+    await expect(dialog).toContainText(name);
+    await expect(dialog.getByRole("button", { name: "Cancel" })).toBeFocused();
+    await dialog.locator("summary").click();
+    await expect(dialog.getByText(repo.fullName)).toBeVisible();
+    expect((await new AxeBuilder({ page }).include('[role="alertdialog"]').analyze()).violations).toEqual([]);
+    expect(await dialog.evaluate((el) => el.scrollWidth <= el.clientWidth)).toBe(true);
+    await page.keyboard.press("Escape");
+    await expect(trigger).toBeFocused();
+    await trigger.click();
+    await expect(dialog).toBeVisible();
+    await api(request, "github_source_update", {
+      workspaceId, sourceId, revision: 1, source: { ...fields(repo.id, name), enabled: false },
+    });
+    const confirm = dialog.getByRole("button", { name: "Delete permanently" });
+    await confirm.click();
+    await expect(card.getByRole("alert")).toContainText("review deletion again");
+    await trigger.click();
+    await expect(dialog).toContainText("disabled");
+    await confirm.click();
+    await expect(page.getByText("Deleted connection " + name)).toBeVisible();
+    await expect(card).toHaveCount(0);
+    await expect(page.getByRole("heading", { name: "GitHub", exact: true })).toBeFocused();
+    await page.reload();
+    await expect(page.getByRole("heading", { name: "GitHub", exact: true })).toBeVisible();
+    await expect(card).toHaveCount(0);
+  });
+}

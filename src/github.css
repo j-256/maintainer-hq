@@ -1,3 +1,24 @@
+.source-card-footer.github-connection-actions {
+  justify-content: space-between;
+  flex-wrap: wrap;
+}
+.github-connection-actions > div {
+  max-width: 100%;
+  flex-wrap: wrap;
+}
+.github-delete-review {
+  max-height: 90dvh;
+  overflow-y: auto;
+  overflow-wrap: anywhere;
+  font-size: var(--hq-text-support);
+}
+.github-delete-review summary {
+  cursor: pointer;
+  font-weight: 600;
+}
+.github-delete-review ul {
+  margin-top: 8px;
+}
 .github-policy-fields {
   display: grid;
   grid-template-columns: 1fr 1fr;

@@ -138,6 +138,8 @@ import {
 import {
   githubEnrollInput,
   githubSourceEnabledInput,
+  githubSourceDeletePlanInput,
+  githubSourceDeleteApplyInput,
   githubUpdateInput,
   githubCredentialListInput,
   githubRefreshInput,
@@ -1283,6 +1285,18 @@ export const commands = {
     title: "Save GitHub scope, credential reference, and refresh settings",
     readOnly: false,
   },
+  github_source_delete_plan: {
+    schema: githubSourceDeletePlanInput,
+    method: "githubSourceDeletePlan",
+    title: "Review permanent removal of a GitHub connection, account checks, evidence, and refresh history",
+    readOnly: false,
+  },
+  github_source_delete_apply: {
+    schema: githubSourceDeleteApplyInput,
+    method: "githubSourceDeleteApply",
+    title: "Delete the reviewed GitHub connection and its evidence, preserving repositories and grants",
+    readOnly: false,
+  },
   github_source_set_enabled: {
     schema: githubSourceEnabledInput,
     method: "githubSourceSetEnabled",
@@ -1593,6 +1607,7 @@ export function commandAnnotations(name: string, readOnly: boolean) {
       "publisher_credential_revoke",
       "github_source_update",
       "github_source_set_enabled",
+      "github_source_delete_apply",
       "github_refresh_cancel",
       "hooks_connection_save",
       "hooks_policy_apply",
@@ -1707,6 +1722,7 @@ export function commandAnnotations(name: string, readOnly: boolean) {
         "observations_publish",
         "publisher_credential_revoke",
         "github_source_enroll",
+        "github_source_delete_apply",
         "github_refresh",
         "github_refresh_cancel",
         "hooks_retry_plan",
