@@ -7,7 +7,7 @@ description: Grant a workspace access to selected repositories, recover registra
 
 As a workspace owner connecting HQ to GitHub, start in **Settings > GitHub evidence > Authentication**. Select an accepted grant for the intended repositories and capabilities. Save the connection and inspect a new refresh or reviewed operation. If a suitable grant is missing, request access from your deployment setup operator.
 
-For a first import, [Connect GitHub](fleet-enrollment.md#import-a-github-account) guides a permitted workspace owner through installing a collection-only App and accepting the exact repository list. The installation can cover all repositories. The workspace grant remains limited to the reviewed identities.
+For a first import, [Connect GitHub](fleet-enrollment.md#import-a-github-account) guides a permitted workspace owner through choosing an existing App with evidence collection or registering a collection-only App and accepting the exact repository list. The installation can cover all repositories. The new workspace grant allows only evidence collection on the reviewed identities, even when the App has additional permissions. Other grants keep their existing access.
 
 ## Deployment and workspace ownership
 

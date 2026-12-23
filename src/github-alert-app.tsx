@@ -59,6 +59,7 @@ async function findInstallation(
       const result = {
         registrationId,
         installationId: installation.id,
+        hasWrites: Object.values(installation.permissions).some((level) => level !== "read"),
         managementUrl,
       };
       if (installation.suspendedAt)
@@ -73,7 +74,7 @@ async function findInstallation(
           error:
             "This installation covers all repositories. Use a separate App installed only on the repositories listed above.",
         };
-      if (Object.values(installation.permissions).includes("write"))
+      if (repositoryNames && result.hasWrites)
         return {
           ...result,
           error:
@@ -82,7 +83,8 @@ async function findInstallation(
       if (
         Object.entries(githubAppPermissions([COLLECTION])).some(
           ([permission, level]) =>
-            installation.permissions[permission] !== level,
+            installation.permissions[permission] !== level &&
+            !(level === "read" && installation.permissions[permission] === "write"),
         )
       )
         return {
@@ -205,13 +207,14 @@ export function GitHubAlertApp({
     retry: false,
   });
   const registration = attempt.data ?? newAttempt;
-  const candidates = (apps.data?.registrations ?? []).filter(
-    (app) => app.state === "active" && collectionOnly(app.capabilities),
-  );
+  const eligible = (app: GitHubAppMetadata) =>
+    app.state === "active" &&
+    (names ? collectionOnly(app.capabilities) : app.capabilities.includes(COLLECTION));
+  const candidates = (apps.data?.registrations ?? []).filter(eligible);
   if (
     registration?.registration &&
     registration.state === "complete" &&
-    collectionOnly(registration.registration.capabilities) &&
+    eligible(registration.registration) &&
     !candidates.some((app) => app.id === registration.registration!.id)
   )
     candidates.unshift(registration.registration);
@@ -262,17 +265,19 @@ export function GitHubAlertApp({
       ) : null}
       {apps.isSuccess ? (
         <section className="github-app-form" aria-label="GitHub installation">
-          <h3>Install on GitHub</h3>
-          <p>
-            Choose {owner} on GitHub,{" "}
-            {names
-              ? "select only the repositories listed above"
-              : "choose All repositories or select individual repositories"}
-            , and review the read permissions before installing.{" "}
-            {names
-              ? null
-              : "Return here to check the installation and review the exact workspace access."}
-          </p>
+          <h3>{names ? "Install on GitHub" : "Choose a GitHub App"}</h3>
+          {names ? (
+            <p>
+              Choose {owner} on GitHub, select only the repositories listed
+              above, and review the read permissions before installing.
+            </p>
+          ) : (
+            <p>
+              If the App is already installed on {owner}, choose Check GitHub
+              installation. Otherwise, install it on GitHub and review its
+              permissions before choosing repositories.
+            </p>
+          )}
           {app ? (
             <>
               <label className="form-field">
@@ -290,22 +295,30 @@ export function GitHubAlertApp({
                   {candidates.map((item) => (
                     <option key={item.id} value={item.id}>
                       {item.name}
+                      {collectionOnly(item.capabilities) ? "" : " (additional permissions)"}
                     </option>
                   ))}
                 </select>
               </label>
+              {!collectionOnly(app.capabilities) || selectedInstallation?.hasWrites ? (
+                <p>
+                  This App may have write access on GitHub. The new workspace
+                  grant allows read-only collection. Other grants stay unchanged.
+                </p>
+              ) : null}
               <div className="github-app-actions">
                 <a
                   className="quiet-link"
                   target="_blank"
                   rel="noreferrer"
                   href={
-                    "https://github.com/apps/" +
-                    encodeURIComponent(app.slug) +
-                    "/installations/new"
+                    selectedInstallation?.managementUrl ??
+                    ("https://github.com/apps/" +
+                      encodeURIComponent(app.slug) +
+                      "/installations/new")
                   }
                 >
-                  Install on GitHub
+                  {selectedInstallation ? "Manage installation on GitHub" : "Install on GitHub"}
                 </a>
                 <Button
                   variant="outline"
@@ -331,28 +344,20 @@ export function GitHubAlertApp({
             </>
           ) : (
             <p>
-              No active App registered for evidence collection only is
-              available.
+              No active {names ? "collection-only" : "collection"} App is available.
             </p>
           )}
           {selectedInstallation && "error" in selectedInstallation ? (
-            <div>
-              <p role="alert">{selectedInstallation.error}</p>
-              <a
-                className="quiet-link"
-                target="_blank"
-                rel="noreferrer"
-                href={selectedInstallation.managementUrl}
-              >
-                Manage installation on GitHub
-              </a>
-            </div>
+            <p role="alert">{selectedInstallation.error}</p>
           ) : null}
           {selectedInstallation && "repositoryIds" in selectedInstallation ? (
             <div className="github-app-actions">
               <p>
-                GitHub installation access verified for the selected
-                repositories.
+                {names
+                  ? "GitHub installation access verified for the selected repositories."
+                  : "HQ found " + selectedInstallation.repositoryIds.length +
+                    (selectedInstallation.repositoryIds.length === 1 ? " repository" : " repositories") +
+                    " on " + owner + ". If any are missing, manage the installation on GitHub and check again."}
               </p>
               <Button
                 disabled={busy}

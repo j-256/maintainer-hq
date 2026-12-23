@@ -197,7 +197,7 @@ test("distinguish saved connections, reusable access, and deployment setup", asy
     state.source.name,
     "Token: Team reader",
     "GitHub App grant: Example App",
-    "Install a read-only GitHub App",
+    "Use an existing GitHub App or register one",
   ]);
   await expect(choice.locator("optgroup")).toHaveCount(3);
   await expect(details).toContainText("1 repository selected");
@@ -221,15 +221,20 @@ test("distinguish saved connections, reusable access, and deployment setup", asy
   permitted = true;
   await page.getByRole("button", { name: "Check access again" }).click();
   await expect(
-    page.getByRole("heading", { name: "Install on GitHub" }),
+    page.getByRole("heading", { name: "Choose a GitHub App" }),
   ).toBeVisible();
   await expect(choice).toHaveValue("app");
   const writes = ["github_source_enroll", "fleet_account_scan", "github_app_grant_accept"];
   expect(state.calls.filter(({ name }) => writes.includes(name))).toEqual([]);
 });
-test("connect an all-repository collection App before any project or source exists", async ({
-  page,
-}) => {
+for (const multipurpose of [false, true]) {
+  const type = multipurpose ? "multipurpose" : "collection-only";
+  test("import with an existing " + type + " App", async ({ page }) => {
+    await importWithApp(page, multipurpose);
+  });
+}
+
+async function importWithApp(page: Page, multipurpose: boolean) {
   const fixture = await fleetFixture(page);
   await mockWorkspaceView(page, (s) => ({
     ...s,
@@ -243,7 +248,7 @@ test("connect an all-repository collection App before any project or source exis
     name: "Reader",
     slug: "reader",
     state: "active",
-    capabilities: ["collection"],
+    capabilities: multipurpose ? ["collection", "repository-maintenance", "configuration-write"] : ["collection"],
   };
   const repositories = [
     { id: 33, ownerId: 22, fullName: "example/new", private: true },
@@ -275,13 +280,14 @@ test("connect an all-repository collection App before any project or source exis
           id: 11,
           account: { id: 22, login: "example" },
           repositorySelection: "all",
-          permissions: githubAppPermissions(["collection"]),
+          permissions: githubAppPermissions(multipurpose
+            ? ["collection", "repository-maintenance", "configuration-write"]
+            : ["collection"]),
         },
       ],
       nextCursor: null,
     },
     github_app_repositories_list: { items: repositories, nextCursor: null },
-    github_app_grant_plan: offer,
     github_app_grant_accept: { ...offer, grant },
     github_source_enroll: {
       ...fixture.source,
@@ -317,7 +323,19 @@ test("connect an all-repository collection App before any project or source exis
   await expect(
     page.getByRole("link", { name: "Install on GitHub" }),
   ).toHaveAttribute("href", "https://github.com/apps/reader/installations/new");
+  if (multipurpose) await expect(page.getByText(/may have write access/)).toBeVisible();
+  await page.route("**/api/commands/github_app_grant_plan", async (route) => {
+    expect(route.request().postDataJSON()).toMatchObject({
+      registrationId: app.id,
+      installationId: 11,
+      capabilities: ["collection"],
+      repositoryIds: [33],
+    });
+    await route.fulfill({ json: offer });
+  });
   await page.getByRole("button", { name: "Check GitHub installation" }).click();
+  await expect(page.getByRole("link", { name: "Manage installation on GitHub" }))
+    .toHaveAttribute("href", "https://github.com/settings/installations/11");
   await page.getByRole("button", { name: "Review workspace grant" }).click();
   await expect(page.getByText("example/new (private)")).toBeVisible();
   expect(fixture.calls.some((row) => row.name === "github_source_enroll")).toBe(
@@ -347,7 +365,7 @@ test("connect an all-repository collection App before any project or source exis
     collect: true,
   });
   expect(fixture.planInputs[0].account?.mode).toBe("review");
-});
+}
 test("operators cannot open account discovery by URL", async ({ page }) => {
   const state = await fleetFixture(page, "operator");
   await page.goto(overview + "&connect=1");
