@@ -107,6 +107,7 @@ import {
   monitorConfigurationPlanInput,
   monitorConnectionInput,
   monitorConnectionSaveInput,
+  monitorProviderCheckInput,
   monitorIncidentInput,
   monitorIncidentsInput,
   monitorReviewInput,
@@ -756,6 +757,12 @@ export const commands = {
     schema: workspaceInput,
     method: "monitoringProviders",
     title: "List owner-visible monitoring references without credentials",
+    readOnly: true,
+  },
+  monitoring_provider_check: {
+    schema: monitorProviderCheckInput,
+    method: "monitoringProviderCheck",
+    title: "Check an approved Endpoint Monitor reference as an owner without saving or probing",
     readOnly: true,
   },
   monitoring_connection_save: {
@@ -1649,6 +1656,7 @@ export function commandAnnotations(name: string, readOnly: boolean) {
         "hooks_retry_apply",
         "hooks_retry_reconcile",
         "monitoring_probe",
+        "monitoring_provider_check",
         "monitoring_snapshot",
         "monitoring_configuration",
         "monitoring_targets",

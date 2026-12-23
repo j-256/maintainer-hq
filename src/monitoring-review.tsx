@@ -55,12 +55,14 @@ export function MonitoringReview({
   onClose,
   returnFocus,
   onOperation,
+  onViewTarget,
 }: {
   snapshot: Snapshot;
   planId: string;
   onClose: () => void;
   returnFocus: HTMLElement | null;
   onOperation?: (id: string) => void;
+  onViewTarget?: (connectionId: string, targetId: string) => void;
 }) {
   const workspaceId = snapshot.workspace.id;
   const client = useQueryClient();
@@ -78,6 +80,11 @@ export function MonitoringReview({
   });
   const data = query.data;
   const operationId = data?.operation?.id;
+  const addition =
+    data?.change?.kind === "target" && data.change.action === "create"
+      ? data.change.target
+      : null;
+  const created = data?.operation?.status === "succeeded" ? addition : null;
   useEffect(() => {
     if (operationId) result.current?.focus();
   }, [operationId]);
@@ -146,8 +153,11 @@ export function MonitoringReview({
               : "Review monitoring change"}
           </AlertDialogTitle>
           <AlertDialogDescription>
-            Review the exact effect before confirming. Provider acceptance is
-            separate from endpoint health and notification delivery.
+            {created
+              ? "Wait for a matching scheduled check before relying on this target for coverage."
+              : data?.operation
+                ? "Provider acceptance is separate from endpoint health and notification delivery."
+                : "Review the exact effect before confirming."}
           </AlertDialogDescription>
         </AlertDialogHeader>
         <div
@@ -194,10 +204,16 @@ export function MonitoringReview({
                 </div>
               ) : null}
               <p className="hook-muted">
-                {data.connectionName}. Review expires{" "}
-                <MonitorTime value={data.expiresAt} />.
+                {data.connectionName}
+                {!data.operation ? (
+                  <>. Review expires <MonitorTime value={data.expiresAt} />.</>
+                ) : null}
               </p>
-              {data.change ? (
+              {addition ? (
+                <section aria-label="New target">
+                  <MonitorTargetFacts target={addition} />
+                </section>
+              ) : data.change ? (
                 <div className="monitor-review-comparison">
                   <section>
                     <h3>Before</h3>
@@ -236,18 +252,18 @@ export function MonitoringReview({
                   </section>
                 </div>
               ) : null}
-              {data.provider?.kind === "configuration" ? (
+              {data.provider?.kind === "configuration" && !data.operation ? (
                 <p className="hook-notice">
                   Configuration revision{" "}
                   {"expectedRevision" in data.provider.preview
                     ? data.provider.preview.expectedRevision
                     : ""}{" "}
-                  will be checked again. Changes apply to future invocations,
-                  not probes already running. Removing or changing a target can
-                  suppress its old incident without establishing recovery.{" "}
-                  {data.change?.kind === "defaults"
-                    ? "The probe interval affects every target. Other defaults apply to new targets; existing explicit target settings remain unchanged."
-                    : "Other target definitions remain unchanged."}
+                  will be checked again.{" "}
+                  {addition
+                    ? "This adds the target to the saved schedule. Existing checks stay unchanged. Link repositories after confirmation."
+                    : data.change?.kind === "defaults"
+                      ? "The interval affects future checks for every target. Other defaults apply to new targets."
+                      : "Changes apply to future checks. Removing or changing a target can suppress its old incident without establishing recovery. Other targets stay unchanged."}
                 </p>
               ) : null}
               {data.provider && "action" in data.provider.preview ? (
@@ -315,6 +331,11 @@ export function MonitoringReview({
                 ? "Back to form"
                 : "Cancel"}
           </AlertDialogCancel>
+          {data && created && onViewTarget ? (
+            <Button onClick={() => onViewTarget(data.connectionId, created.id)}>
+              View target
+            </Button>
+          ) : null}
           {canOperate && uncertain ? (
             <Button
               disabled={busy || query.isError}

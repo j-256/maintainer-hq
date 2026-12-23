@@ -393,3 +393,50 @@
     grid-row: 3;
   }
 }
+
+.monitor-setup,
+.monitor-setup-help {
+  display: grid;
+  justify-items: start;
+  gap: 12px;
+  max-width: 68ch;
+  min-width: 0;
+  font-size: var(--hq-text-ui);
+  line-height: 1.6;
+  overflow-wrap: anywhere;
+}
+.monitor-setup {
+  padding-block: 12px;
+}
+.monitor-setup h2 {
+  font-size: 1.25rem;
+  font-weight: 600;
+}
+.monitor-setup h3 {
+  margin-top: 12px;
+  font-weight: 600;
+}
+.monitor-setup-help {
+  gap: 6px;
+  color: var(--muted-foreground);
+}
+.monitor-setup-help strong {
+  color: var(--foreground);
+}
+.monitor-setup-help .hook-actions {
+  justify-content: flex-start;
+  padding-top: 4px;
+}
+.monitor-check-result {
+  padding: 12px 16px;
+  border-left: 3px solid var(--hq-info);
+  background: var(--hq-info-soft);
+  line-height: 1.6;
+}
+.monitor-linked {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  font-size: var(--hq-text-support);
+  color: var(--muted-foreground);
+}

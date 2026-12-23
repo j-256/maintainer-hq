@@ -50,11 +50,13 @@ First-page polling uses authenticated HQ and provider CPU plus bounded D1/KV rea
 
 | Task | Shared commands |
 | --- | --- |
-| Connect | `monitoring_connections`, owner-only `monitoring_providers`, `monitoring_connection_save` |
+| Connect | `monitoring_connections`, owner-only `monitoring_providers`, `monitoring_provider_check`, and `monitoring_connection_save` |
 | Read evidence and configuration | `monitoring_snapshot`, `monitoring_configuration`, `monitoring_targets`, `monitoring_target`, `monitoring_incidents`, `monitoring_incident` |
 | Run or recover a diagnostic | `monitoring_probe` with the same request ID and exact inputs to recover |
 | Change configuration or triage | `monitoring_configuration_plan`, `monitoring_triage_plan`, `monitoring_apply` |
 | Inspect and recover | `monitoring_review`, `monitoring_reconcile`, `monitoring_history` |
+
+For `monitoring_provider_check`, pass the `workspaceId` and an approved `providerRef` from `monitoring_providers`. The check makes one private snapshot request with a 15-second deadline. It returns the read time, target count, runtime and schedule flags, and granted capabilities. It does not create a connection, submit target URLs, or run probes.
 
 For `monitoring_targets`, use `search`, `status` (`all`, `attention`, `passed`, `unobserved`), optional workspace-local `repositoryId`, and the original provider cursor. Start with a null cursor after changing a filter. Each scan stops at matches or its page/time bound and returns the continuation and counts inspected.
 

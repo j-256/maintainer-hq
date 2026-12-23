@@ -82,6 +82,7 @@
 }
 .attention-operations-heading {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
   justify-content: space-between;
   gap: 12px;
@@ -401,9 +402,6 @@
   }
   .attention-operations h2 button {
     flex-wrap: nowrap;
-  }
-  .attention-operations-heading {
-    flex-wrap: wrap;
   }
 }
 .account-coverage {

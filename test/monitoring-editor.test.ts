@@ -1,7 +1,8 @@
 import { describe, expect, it } from "vitest";
-import { jsonFields, jsonFieldsValue } from "../shared/monitoring-editor";
+import { jsonFields, jsonFieldsValue, suggestTargetId } from "../shared/monitoring-editor";
 import {
   MONITOR_DEFAULTS,
+  monitorTargetId,
   monitorConfigurationPlanInput,
   monitorTargetSchema,
   monitorTriagePlanInput,
@@ -9,6 +10,27 @@ import {
 import { canonicalMonitorConfiguration } from "../worker/monitoring-operations";
 
 describe("structured monitoring expectations", () => {
+  it("suggests unique IDs using only the public host and leaves invalid endpoints blank", () => {
+    const url = "https://Status.Example.com/health?detail=hidden";
+    expect(suggestTargetId(url, [])).toBe("status-example-com");
+    const existing = (id: string) => ({ ...MONITOR_DEFAULTS, id, url });
+    expect(suggestTargetId(url, [existing("status-example-com")])).toBe(
+      "status-example-com-2",
+    );
+    const longUrl = "https://" + "a".repeat(62) + ".example.com/";
+    const duplicate = suggestTargetId(longUrl, [
+      existing(suggestTargetId(longUrl, [])),
+    ]);
+    expect(monitorTargetId.safeParse(duplicate).success).toBe(true);
+    expect(duplicate.endsWith("-2")).toBe(true);
+    for (const invalid of [
+      "https://u:p@example.com",
+      "https://test.local",
+      "http://127.0.0.1",
+      "bad",
+    ])
+      expect(suggestTargetId(invalid, [])).toBe("");
+  });
   it("normalizes triage notes and rejects blank, oversized, or control-bearing values", () => {
     const input = {
       workspaceId: "test",

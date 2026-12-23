@@ -88,6 +88,8 @@ export async function mockMonitoring(
   options: { empty?: boolean; viewer?: boolean } = {},
 ) {
   const state = {
+    providers: [{ id: "primary", name: "Synthetic provider", available: true }],
+    denied: false,
     connections: options.empty
       ? ([] as MonitorConnection[])
       : [{ ...MONITOR_CONNECTION }],
@@ -140,12 +142,13 @@ export async function mockMonitoring(
         workspaceId: "development",
         kind,
         connectionId:
-          kind === "monitor" ? MONITOR_CONNECTION.id : HOOK_CONNECTION.id,
+          kind === "monitor" ? (state.connections[0]?.id ?? MONITOR_CONNECTION.id) : HOOK_CONNECTION.id,
         resourceKey: key,
         revision: 1,
         connectionRevision: 1,
         updatedAt: MONITOR_TIME,
-        repositoryIds: MONITOR_REPOSITORIES.map((repository) => repository.id),
+        repositoryIds: kind === "monitor" && key !== MONITOR_TARGET.id
+          ? [] : MONITOR_REPOSITORIES.map((repository) => repository.id),
       });
     return state.links.get(id)!;
   };
@@ -176,6 +179,14 @@ export async function mockMonitoring(
       const name = new URL(route.request().url()).pathname.split("/").at(-1)!;
       const input = route.request().postDataJSON() as Record<string, unknown>;
       state.calls.push({ name, input });
+      if (state.denied && ["monitoring_provider_check", "monitoring_snapshot", "monitoring_targets"].includes(name))
+        return route.fulfill({
+          status: 503,
+          json: { error: {
+            code: "monitoring_provider_unauthorized",
+            message: "The monitoring management credential is invalid or expired.",
+          } },
+        });
       const fail = (message: string, status = 409) =>
         route.fulfill({
           status,
@@ -238,9 +249,16 @@ export async function mockMonitoring(
           result = state.connections;
           break;
         case "monitoring_providers":
-          result = [
-            { id: "primary", name: "Synthetic provider", available: true },
-          ];
+          result = state.providers;
+          break;
+        case "monitoring_provider_check":
+          result = {
+            readAt: MONITOR_TIME,
+            targetCount: state.configuration.targets.length,
+            runtimeConfigured: true,
+            enabled: true,
+            capabilities: envelope(null).capabilities,
+          };
           break;
         case "monitoring_connection_save":
           if (state.conflict)
@@ -321,7 +339,7 @@ export async function mockMonitoring(
           }
           result = input.cursor
             ? targets([{ ...MONITOR_TARGET, id: "second-page" }], null)
-            : targets(state.configuration.targets, "synthetic-next-page");
+            : targets(state.configuration.targets, state.configuration.targets.length ? "synthetic-next-page" : null);
           break;
         case "monitoring_target":
           result = targets(
@@ -363,8 +381,8 @@ export async function mockMonitoring(
           state.review = {
             id: String(input.reviewId),
             fingerprint: "b".repeat(64),
-            connectionId: MONITOR_CONNECTION.id,
-            connectionName: MONITOR_CONNECTION.name,
+            connectionId: String(input.connectionId),
+            connectionName: state.connections[0]!.name,
             actorMatches: true,
             createdAt: new Date().toISOString(),
             expiresAt: new Date(Date.now() + 300000).toISOString(),

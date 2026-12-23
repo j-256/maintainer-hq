@@ -88,7 +88,12 @@ export default function WorkspaceSearch({
     ),
     task("Dependabot schedules", "/dependencies", { view: "schedules" }),
     task("Inspect dependency overrides", "/dependencies"),
-    task("Monitor endpoints and incidents", "/monitoring"),
+    task(
+      "Monitor endpoints and incidents",
+      "/monitoring",
+      {},
+      "monitoring setup connect endpoint monitor add target url health uptime",
+    ),
     task("Inspect webhook deliveries", "/hooks"),
     task(
       "Saved and snoozed findings",

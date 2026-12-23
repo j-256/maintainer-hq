@@ -1,9 +1,11 @@
-import { useState, type FormEvent } from "react";
-import { useQuery, useQueryClient } from "@tanstack/react-query";
+import { useEffect, useState, type FormEvent } from "react";
+import { useQueryClient } from "@tanstack/react-query";
 import { Monitor, Shield } from "lucide-react";
 import type { Snapshot } from "../shared/domain";
 import {
+  MONITOR_LIMITS,
   monitorConnectionFields,
+  type MonitorProviderCheck,
   type MonitorConnection,
   type MonitorConnectionFields,
 } from "../shared/monitoring";
@@ -37,7 +39,13 @@ import {
   AlertDialogTitle,
 } from "./components/ui/alert-dialog";
 import { DiscardDialog, useCloseGuard } from "./source-editor";
-import { MonitorError } from "./monitoring-components";
+import { MonitorError, MonitorTime } from "./monitoring-components";
+import {
+  monitoringAccessIssue,
+  MonitoringSetupHelp,
+  SETUP_REQUEST,
+  useMonitorProviders,
+} from "./monitoring-setup";
 import { RESOURCE_REQUEST_TIMEOUT_MS } from "./resource-repositories";
 
 const NO_PROJECT = ":none";
@@ -67,22 +75,68 @@ export function MonitoringConnectionEditor({
   const workspaceId = snapshot.workspace.id;
   const client = useQueryClient();
   const [base, setBase] = useState(initial);
-  const [draft, setDraft] = useState(() => fields(initial));
+  const providers = useMonitorProviders(workspaceId);
+  const available =
+    providers.data?.filter((provider) => provider.available) ?? [];
+  const [edits, setEdits] = useState<Partial<MonitorConnectionFields>>({});
+  const providerRef =
+    edits.providerRef ??
+    base?.providerRef ??
+    (available.length === 1 ? available[0]!.id : "");
+  const provider = available.find((item) => item.id === providerRef);
+  const draft = {
+    ...fields(base),
+    name: base?.name ?? provider?.name ?? "",
+    ...edits,
+    providerRef,
+  };
+  const [check, setCheck] = useState<
+    (MonitorProviderCheck & { providerRef: string }) | null
+  >(null);
+  const checked = provider && check?.providerRef === provider.id ? check : null;
+  const [checking, setChecking] = useState(false);
+  const needsCheck =
+    draft.enabled && (!base?.enabled || providerRef !== base.providerRef);
+  const noProvider = !base && !available.length;
+  const requireSelection =
+    !provider && (!base || base.providerRef !== providerRef || needsCheck);
+  useEffect(() => {
+    if (!check) return;
+    const timer = setTimeout(() => setCheck(null), MONITOR_LIMITS.REFRESH_MS);
+    return () => clearTimeout(timer);
+  }, [check]);
   const [connectionId] = useState(() => initial?.id ?? crypto.randomUUID());
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<unknown>(null);
   const [reload, setReload] = useState(false);
-  const dirty = JSON.stringify(draft) !== JSON.stringify(fields(base));
+  const dirty = base
+    ? JSON.stringify(draft) !== JSON.stringify(fields(base))
+    : Object.keys(edits).some(
+        (key) => key !== "providerRef" || available.length > 1,
+      );
+  const issue = monitoringAccessIssue(error);
   const guard = useCloseGuard(dirty || busy, onClose);
-  const providers = useQuery({
-    queryKey: ["monitoring", workspaceId, "providers"],
-    queryFn: ({ signal }) =>
-      command<{ id: string; name: string; available: boolean }[]>(
-        "monitoring_providers",
-        { workspaceId },
-        signal,
-      ),
-  });
+  async function checkAccess() {
+    if (busy || !provider) return;
+    setEdits({ ...edits, providerRef });
+    setBusy(true);
+    setChecking(true);
+    setCheck(null);
+    setError(null);
+    try {
+      const result = await command<MonitorProviderCheck>(
+        "monitoring_provider_check",
+        { workspaceId, providerRef },
+        AbortSignal.timeout(RESOURCE_REQUEST_TIMEOUT_MS),
+      );
+      setCheck({ ...result, providerRef });
+    } catch (failure) {
+      setError(failure);
+    } finally {
+      setChecking(false);
+      setBusy(false);
+    }
+  }
   const missing =
     draft.providerRef &&
     providers.data &&
@@ -102,7 +156,8 @@ export function MonitoringConnectionEditor({
           "This connection is no longer available. Your draft is still here.",
         );
       setBase(value);
-      setDraft(fields(value));
+      setEdits({});
+      setCheck(null);
     } catch (failure) {
       setError(failure);
     } finally {
@@ -112,6 +167,8 @@ export function MonitoringConnectionEditor({
   async function save(event: FormEvent) {
     event.preventDefault();
     if (busy) return;
+    if (requireSelection) return;
+    if (needsCheck && !checked) return checkAccess();
     const parsed = monitorConnectionFields.safeParse(draft);
     if (!parsed.success) {
       setError(
@@ -169,129 +226,179 @@ export function MonitoringConnectionEditor({
                 : "Connect Endpoint Monitor"}
             </DialogTitle>
             <DialogDescription>
-              Choose a provider for this workspace.
+              Check read access before connecting. Saving an enabled connection
+              lists existing targets without running probes or changing the
+              schedule.
             </DialogDescription>
           </DialogHeader>
           <form className="hook-form" onSubmit={save}>
             {error || providers.error ? (
               <MonitorError error={error ?? providers.error} />
             ) : null}
-            {providers.data?.length === 0 ? (
-              <p className="hook-notice">
-                <strong>No approved provider.</strong> Ask the deployment owner
-                to provision a scoped credential and private binding.
-              </p>
+            {providers.isPending ? (
+              <p role="status">Looking for approved providers...</p>
             ) : null}
-            <label htmlFor="monitor-connection-name">
-              Connection name
-              <Input
-                id="monitor-connection-name"
-                value={draft.name}
-                disabled={busy}
-                required
-                maxLength={80}
-                onChange={(event) =>
-                  setDraft({ ...draft, name: event.target.value })
-                }
+            {providers.isSuccess && (noProvider || (base && !provider)) ? (
+              <MonitoringSetupHelp
+                workspaceId={workspaceId}
+                request={SETUP_REQUEST}
               />
-            </label>
-            <div className="hook-field">
-              <label htmlFor="monitor-provider">Provider reference</label>
-              <Select
-                value={draft.providerRef}
-                disabled={busy || providers.isPending}
-                onValueChange={(providerRef) =>
-                  setDraft({ ...draft, providerRef })
-                }
-              >
-                <SelectTrigger id="monitor-provider">
-                  <SelectValue
-                    placeholder={
-                      providers.isPending
-                        ? "Loading providers..."
-                        : "Choose an approved provider"
+            ) : null}
+            {!noProvider ? (
+              <>
+                <div className="hook-field">
+                  <label htmlFor="monitor-provider">Provider reference</label>
+                  <Select
+                    value={draft.providerRef}
+                    disabled={busy || providers.isPending}
+                    onValueChange={(providerRef) => {
+                      setCheck(null);
+                      setError(null);
+                      setEdits({ ...edits, providerRef });
+                    }}
+                  >
+                    <SelectTrigger id="monitor-provider">
+                      <SelectValue
+                        placeholder={
+                          providers.isPending
+                            ? "Loading providers..."
+                            : "Choose an approved provider"
+                        }
+                      />
+                    </SelectTrigger>
+                    <SelectContent>
+                      {missing ? (
+                        <SelectItem value={draft.providerRef}>
+                          {draft.providerRef} (unavailable)
+                        </SelectItem>
+                      ) : null}
+                      {providers.data?.map((value) => (
+                        <SelectItem
+                          key={value.id}
+                          value={value.id}
+                          disabled={!value.available}
+                        >
+                          {value.name}
+                          {value.available ? "" : " (binding unavailable)"}
+                        </SelectItem>
+                      ))}
+                    </SelectContent>
+                  </Select>
+                  {missing ? (
+                    <p className="permission-notice">
+                      The saved reference is unavailable. Keep it for recovery
+                      or deliberately select a replacement.
+                    </p>
+                  ) : null}
+                </div>
+                <label htmlFor="monitor-connection-name">
+                  Connection name
+                  <Input
+                    id="monitor-connection-name"
+                    value={draft.name}
+                    disabled={busy}
+                    required
+                    maxLength={80}
+                    onChange={(event) =>
+                      setEdits({ ...edits, name: event.target.value })
                     }
                   />
-                </SelectTrigger>
-                <SelectContent>
-                  {missing ? (
-                    <SelectItem value={draft.providerRef}>
-                      {draft.providerRef} (unavailable)
-                    </SelectItem>
-                  ) : null}
-                  {providers.data?.map((value) => (
-                    <SelectItem
-                      key={value.id}
-                      value={value.id}
-                      disabled={!value.available}
+                </label>
+                <Disclosure
+                  title="Connection options"
+                  icon={Shield}
+                  open={Boolean(initial)}
+                >
+                  <div className="hook-field">
+                    <label htmlFor="monitor-project">
+                      Project context (optional)
+                    </label>
+                    <Select
+                      value={draft.projectId ?? NO_PROJECT}
+                      disabled={busy}
+                      onValueChange={(value) =>
+                        setEdits({
+                          ...edits,
+                          projectId: value === NO_PROJECT ? null : value,
+                        })
+                      }
                     >
-                      {value.name}
-                      {value.available ? "" : " (binding unavailable)"}
-                    </SelectItem>
-                  ))}
-                </SelectContent>
-              </Select>
-              {missing ? (
-                <p className="permission-notice">
-                  The saved reference is unavailable. Keep it for recovery or
-                  deliberately select a replacement.
-                </p>
-              ) : null}
-            </div>
-            <div className="hook-field">
-              <label htmlFor="monitor-project">
-                Project context (optional)
-              </label>
-              <Select
-                value={draft.projectId ?? NO_PROJECT}
-                disabled={busy}
-                onValueChange={(value) =>
-                  setDraft({
-                    ...draft,
-                    projectId: value === NO_PROJECT ? null : value,
-                  })
-                }
-              >
-                <SelectTrigger id="monitor-project">
-                  <SelectValue />
-                </SelectTrigger>
-                <SelectContent>
-                  <SelectItem value={NO_PROJECT}>No project context</SelectItem>
-                  {snapshot.projects.map((project) => (
-                    <SelectItem key={project.id} value={project.id}>
-                      {project.name}
-                    </SelectItem>
-                  ))}
-                </SelectContent>
-              </Select>
-            </div>
-            <label className="hook-checkbox">
-              <Checkbox
-                checked={draft.enabled}
-                disabled={busy}
-                onCheckedChange={(enabled) =>
-                  setDraft({ ...draft, enabled: Boolean(enabled) })
-                }
-              />
-              Enabled in HQ
-            </label>
-            <p className="hook-muted">
-              Disabling stops new HQ reads and actions. Probes and notifications
-              keep running.
-            </p>
-            <Disclosure title="Connection scope" icon={Shield}>
-              <p>
-                Credentials stay server-side. Connecting a provider does not add
-                targets or enable probes. Project context labels the connection;
-                associate targets and repository links separately.
-              </p>
-              <p>
-                Disabling stops new HQ reads and actions. Endpoint Monitor's
-                probes and notifications continue. Existing receipts remain
-                available for recovery.
-              </p>
-            </Disclosure>
+                      <SelectTrigger id="monitor-project">
+                        <SelectValue />
+                      </SelectTrigger>
+                      <SelectContent>
+                        <SelectItem value={NO_PROJECT}>
+                          No project context
+                        </SelectItem>
+                        {snapshot.projects.map((project) => (
+                          <SelectItem key={project.id} value={project.id}>
+                            {project.name}
+                          </SelectItem>
+                        ))}
+                      </SelectContent>
+                    </Select>
+                  </div>
+                  <label className="hook-checkbox">
+                    <Checkbox
+                      checked={draft.enabled}
+                      disabled={busy}
+                      onCheckedChange={(enabled) =>
+                        setEdits({ ...edits, enabled: Boolean(enabled) })
+                      }
+                    />
+                    Enabled in HQ
+                  </label>
+                  <p>
+                    Project context labels this connection. Link individual
+                    targets to repositories after saving. Disabling stops new HQ
+                    reads and actions. Endpoint Monitor keeps running and
+                    existing receipts remain available.
+                  </p>
+                </Disclosure>
+                {issue ? (
+                  <MonitoringSetupHelp
+                    workspaceId={workspaceId}
+                    request={issue}
+                  />
+                ) : null}
+                {checked ? (
+                  <div role="status" className="monitor-check-result">
+                    <strong>Access verified</strong> at{" "}
+                    <MonitorTime value={checked.readAt} />.
+                    <p>
+                      {checked.targetCount}{" "}
+                      {checked.targetCount === 1 ? "target" : "targets"} found.{" "}
+                      Permissions: {checked.capabilities.join(", ")}.
+                    </p>
+                    {!checked.capabilities.includes("configure") ? (
+                      <p>
+                        Ask for configure permission if you need to add or edit
+                        targets.
+                      </p>
+                    ) : null}
+                    <p>
+                      {!checked.runtimeConfigured
+                        ? "Ask the deployment owner to configure scheduled checks in Endpoint Monitor."
+                        : checked.enabled
+                          ? "Scheduled checks are enabled. Review recorded results after saving."
+                          : "Scheduled checks are disabled in Endpoint Monitor."}
+                    </p>
+                  </div>
+                ) : null}
+              </>
+            ) : null}
             <div className="hook-actions">
+              {providers.isError ||
+              (providers.data && !provider && !available.length) ? (
+                <Button
+                  type="button"
+                  variant="outline"
+                  disabled={busy || providers.isFetching}
+                  onClick={() => void providers.refetch()}
+                >
+                  Reload providers
+                </Button>
+              ) : null}
               {initial ? (
                 <Button
                   type="button"
@@ -310,12 +417,36 @@ export function MonitoringConnectionEditor({
               >
                 Cancel
               </Button>
-              <Button
-                type="submit"
-                disabled={busy || (!dirty && Boolean(initial))}
-              >
-                {busy ? "Saving..." : "Save connection"}
-              </Button>
+              {!noProvider && (!needsCheck || checked) && provider ? (
+                <Button
+                  type="button"
+                  variant="outline"
+                  disabled={busy}
+                  onClick={() => void checkAccess()}
+                >
+                  {checking
+                    ? "Checking..."
+                    : checked
+                      ? "Check again"
+                      : "Check access"}
+                </Button>
+              ) : null}
+              {!noProvider ? (
+                <Button
+                  type="submit"
+                  disabled={
+                    busy || (!dirty && Boolean(initial)) || requireSelection
+                  }
+                >
+                  {needsCheck && !checked
+                    ? checking
+                      ? "Checking..."
+                      : "Check access"
+                    : busy && !checking
+                      ? "Saving..."
+                      : "Save connection"}
+                </Button>
+              ) : null}
             </div>
           </form>
         </DialogContent>

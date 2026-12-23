@@ -18,6 +18,10 @@ export function MonitorTargetFacts({ target }: { target: MonitorTarget }) {
   return (
     <dl className="monitor-target-facts">
       <div>
+        <dt>Target ID</dt>
+        <dd>{target.id}</dd>
+      </div>
+      <div>
         <dt>URL</dt>
         <dd className="monitor-private-url">{target.url}</dd>
       </div>
