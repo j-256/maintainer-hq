@@ -481,22 +481,33 @@ test("option spellings, short-option glue, and interleaving share validation", (
     assert.match(result.stderr, /command schema/);
   }
 });
+
+function isolatedClientConfiguration(
+  url: string,
+  development: boolean,
+  token = "",
+  accessToken = "",
+) {
+  return clientConfiguration(url, development, token, accessToken, "", "");
+}
+
 test("remote dev identities and insecure credential destinations are refused", () => {
   assert.throws(
-    () => clientConfiguration("https://remote.example", true),
+    () => isolatedClientConfiguration("https://remote.example", true),
     /loopback/,
   );
   assert.throws(
-    () => clientConfiguration("http://remote.example", false, "synthetic"),
+    () =>
+      isolatedClientConfiguration("http://remote.example", false, "synthetic"),
     /HTTPS/,
   );
   assert.throws(
-    () => clientConfiguration("https://remote.example", false, ""),
+    () => isolatedClientConfiguration("https://remote.example", false, ""),
     /HQ_TOKEN/,
   );
   assert.throws(
     () =>
-      clientConfiguration(
+      isolatedClientConfiguration(
         "https://user:pass@remote.example",
         false,
         "synthetic",
@@ -504,14 +515,14 @@ test("remote dev identities and insecure credential destinations are refused", (
     /without credentials/,
   );
   assert.equal(
-    clientConfiguration("http://127.0.0.1:5178", true, "must-not-be-sent")
+    isolatedClientConfiguration("http://127.0.0.1:5178", true, "must-not-be-sent")
       .headers.Authorization,
     undefined,
   );
 });
 
 test("human CLI and MCP transport uses an explicit Access cookie without bearer fallback or identity headers", async () => {
-  const configured = clientConfiguration(
+  const configured = isolatedClientConfiguration(
     "https://workspace.example",
     false,
     "",
@@ -526,7 +537,7 @@ test("human CLI and MCP transport uses an explicit Access cookie without bearer 
   assert.equal(configured.headers["Cf-Access-Jwt-Assertion"], undefined);
   assert.throws(
     () =>
-      clientConfiguration(
+      isolatedClientConfiguration(
         "https://workspace.example",
         false,
         "token",
@@ -536,7 +547,7 @@ test("human CLI and MCP transport uses an explicit Access cookie without bearer 
   );
   assert.throws(
     () =>
-      clientConfiguration(
+      isolatedClientConfiguration(
         "https://workspace.example",
         false,
         "",
@@ -544,7 +555,7 @@ test("human CLI and MCP transport uses an explicit Access cookie without bearer 
       ),
     /bounded/,
   );
-  const development = clientConfiguration(
+  const development = isolatedClientConfiguration(
     "http://localhost:5178",
     true,
     "secret-token",
