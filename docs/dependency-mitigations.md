@@ -25,9 +25,11 @@ Keep selectors, lifecycle records and lockfile resolutions aligned. Verify the a
 
 ## Documentation selector parsing
 
-In `site/package.json`, `postcss-nested` overrides `postcss-selector-parser@6.1.2` with `7.1.6`. Verify nested CSS processing and the documentation checks after changes. [Parser advisory](https://github.com/advisories/GHSA-rj75-hqrm-r3gf) and [version 7 iterator change](https://github.com/postcss/postcss-selector-parser/releases/tag/v7.0.0).
+In `site/package.json`, `postcss-nested` uses `postcss-selector-parser` 7.2.1 to address [flat selector parsing](https://github.com/advisories/GHSA-rj75-hqrm-r3gf) and [quadratic selector parsing](https://github.com/advisories/GHSA-67xj-gfww-g738). Verify nested CSS processing when changing this override.
 
-Astro uses SVGO and css-select to process SVG selectors. Override their css-what 7 requests with 8.1.0 until both parents adopt patched versions. Verify the documentation build and audit after changing either override. [Selector parsing advisory](https://github.com/advisories/GHSA-4x64-245j-54h4), [parser depth advisory](https://github.com/advisories/GHSA-2xp8-p559-r942), and [serialization depth advisory](https://github.com/advisories/GHSA-9j36-46c5-8qff).
+SVGO requests `css-select` 6, which requires `domutils` 3. Override that request with [css-select 7](https://github.com/fb55/css-select/releases/tag/v7.0.0) so the lockfile can use [patched domutils](https://github.com/advisories/GHSA-42h4-gpjh-8xhf). Verify SVG style inlining and run `npm --prefix site audit` before removing the override.
+
+Keep SVGO's direct `css-what` override at 8.1.0 for [selector delimiters](https://github.com/advisories/GHSA-4x64-245j-54h4), [parser depth](https://github.com/advisories/GHSA-2xp8-p559-r942), and [serialization depth](https://github.com/advisories/GHSA-9j36-46c5-8qff). The lockfile shares that version with `css-select` 7, which accepts it directly.
 
 ## Automation
 

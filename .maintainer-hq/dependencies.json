@@ -90,13 +90,13 @@
           "parent": "postcss-nested",
           "package": "postcss-selector-parser",
           "requested": "6.1.2",
-          "replacement": "7.1.6",
-          "advisory": "GHSA-rj75-hqrm-r3gf",
-          "vulnerable": "<6.1.5 || >=7.0.0 <7.1.6",
-          "reason": "The installed postcss-nested 6.2.0 dependency permits affected selector-parser releases. Retain the tested 7.1.6 version-scoped override while the installed postcss-nested release permits affected versions.",
+          "replacement": "7.2.1",
+          "advisory": "GHSA-67xj-gfww-g738",
+          "vulnerable": "<6.1.6 || >=7.0.0 <7.1.8",
+          "reason": "The selector parser range in postcss-nested permits releases with quadratic parsing costs. Version 7.2.1 covers both this advisory and GHSA-rj75-hqrm-r3gf.",
           "owner": "HQ maintainers",
-          "reviewedAt": "2026-12-11T00:32:23.984Z",
-          "reviewBy": "2027-01-10T00:32:23.984Z",
+          "reviewedAt": "2026-12-23T17:56:49.305Z",
+          "reviewBy": "2027-01-22T17:56:49.305Z",
           "removeWhen": "Remove the override after every installed postcss-nested release requests a patched selector parser and the documentation lockfile contains no affected version."
         },
         {
@@ -116,18 +116,33 @@
         },
         {
           "id": "css-select-css-what-parser",
-          "lifecycle": "active",
+          "lifecycle": "removed",
           "parent": "css-select",
           "package": "css-what",
           "requested": "7.0.0",
           "replacement": "8.1.0",
           "advisory": "GHSA-4x64-245j-54h4",
           "vulnerable": ">=2.0.0 <8.1.0",
-          "reason": "The documentation toolchain requests css-what 7 for SVG selector processing. The verified 8.1.0 resolution fixes selector delimiter handling and the parse and serialize limits tracked by GHSA-2xp8-p559-r942 and GHSA-9j36-46c5-8qff.",
+          "reason": "css-select 7 requests css-what 8 directly. The documentation lockfile resolves 8.1.0 for both css-select and SVGO. Keep checking for older parser versions.",
           "owner": "HQ maintainers",
           "reviewedAt": "2026-12-11T00:45:17.100Z",
           "reviewBy": "2027-01-10T00:45:17.100Z",
           "removeWhen": "Remove the override when the installed parent requests a patched CSS selector parser and the regenerated documentation lockfile contains no affected css-what version."
+        },
+        {
+          "id": "svgo-css-select-domutils",
+          "lifecycle": "active",
+          "parent": "svgo",
+          "package": "css-select",
+          "requested": "6.0.0",
+          "replacement": "7.0.0",
+          "advisory": "GHSA-42h4-gpjh-8xhf",
+          "vulnerable": "<=6.0.0",
+          "reason": "SVGO requests css-select 6, which requires domutils 3. The affected range tracks the indirect dependency through css-select. Version 7 allows the patched domutils 4.1.2 in the documentation lockfile.",
+          "owner": "HQ maintainers",
+          "reviewedAt": "2026-12-23T17:56:49.305Z",
+          "reviewBy": "2027-01-22T17:56:49.305Z",
+          "removeWhen": "Remove the override when SVGO requests css-select 7 or newer and the documentation lockfile resolves only patched domutils and css-what versions."
         }
       ]
     }
