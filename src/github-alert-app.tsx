@@ -235,11 +235,15 @@ export function GitHubAlertApp({
                 A deployment setup operator is needed to continue.
               </p>
               <p>
-                Share this page with a deployment setup operator. If their
-                permit is in another workspace, they can use Authentication
-                there to offer this workspace an evidence collection grant for{" "}
-                {names ? "the selected repositories" : owner}. Then check access
-                again here.
+                HQ could not verify a deployment setup permit for your account
+                in this workspace. Even workspace owners need a separate,
+                unexpired permit to manage GitHub Apps.
+              </p>
+              <p>
+                Ask your deployment operator to enable setup for your account
+                or offer a collection grant for{" "}
+                {names ? "the selected repositories" : owner} under Authentication.
+                Then check access again.
               </p>
             </>
           ) : (

@@ -139,6 +139,94 @@ for (const [theme, width] of [
     },
   );
 }
+test("distinguish saved connections, reusable access, and deployment setup", async ({
+  page,
+}) => {
+  const state = await fleetFixture(page);
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.route("**/api/commands/github_credentials_list", (route) =>
+    route.fulfill({
+      json: [
+        { id: "synthetic", name: "Team reader", kind: "token" },
+        {
+          id: "pilot",
+          name: "Example App",
+          kind: "app",
+          capabilities: ["collection"],
+        },
+        {
+          id: "maintenance",
+          name: "Writer",
+          kind: "app",
+          capabilities: ["repository-maintenance"],
+        },
+        { id: "expired", name: "Expired", kind: "token", available: false },
+      ],
+    }),
+  );
+  await page.route("**/api/commands/github_app_grant_list", (route) =>
+    route.fulfill({
+      json: {
+        grants: ["another", "development"].map((workspaceId) => ({
+          workspaceId,
+          credentialRef: "pilot",
+          capabilities: ["collection"],
+          state: "active",
+          repositories: [{ fullName: workspaceId + "/demo" }],
+        })),
+        offers: [],
+        limited: false,
+      },
+    }),
+  );
+  let permitted = false;
+  await page.route("**/api/commands/github_apps_list", (route) =>
+    permitted
+      ? route.fulfill({ json: { registrations: [], limited: false } })
+      : route.fulfill({
+          status: 403,
+          json: {
+            error: { code: "forbidden", message: "Setup permit required." },
+          },
+        }),
+  );
+  await page.goto(overview + "&connect=1");
+  const choice = page.getByRole("combobox", { name: "Connection", exact: true });
+  const details = page.locator("#connection-details");
+  await expect(choice.locator("option")).toHaveText([
+    state.source.name,
+    "Token: Team reader",
+    "GitHub App grant: Example App",
+    "Install a read-only GitHub App",
+  ]);
+  await expect(choice.locator("optgroup")).toHaveCount(3);
+  await expect(details).toContainText("1 repository selected");
+  await expect(details).toContainText("Token: Team reader");
+  await page.getByLabel("GitHub username or organization").fill("example");
+  await page.keyboard.press("Tab");
+  await expect(choice).toBeFocused();
+  await page.keyboard.press("t");
+  await expect(details).toContainText("same access as " + state.source.name);
+  await expect(details).toContainText("empty, disabled connection");
+  await choice.selectOption("ref:pilot");
+  await expect(details).toContainText("limited to development/demo");
+  await audit(page);
+  await choice.selectOption("app");
+  await expect(details).toContainText("deployment setup permit");
+  await page.getByRole("button", { name: "Continue with GitHub" }).click();
+  await expect(page.getByText(/Even workspace owners/)).toBeVisible();
+  await expect(
+    page.getByRole("link", { name: "Install on GitHub" }),
+  ).toHaveCount(0);
+  permitted = true;
+  await page.getByRole("button", { name: "Check access again" }).click();
+  await expect(
+    page.getByRole("heading", { name: "Install on GitHub" }),
+  ).toBeVisible();
+  await expect(choice).toHaveValue("app");
+  const writes = ["github_source_enroll", "fleet_account_scan", "github_app_grant_accept"];
+  expect(state.calls.filter(({ name }) => writes.includes(name))).toEqual([]);
+});
 test("connect an all-repository collection App before any project or source exists", async ({
   page,
 }) => {

@@ -10,7 +10,11 @@ import {
   type GitHubSource,
 } from "../shared/github";
 import { isGitHubSource } from "../shared/github-coverage";
-import type { GitHubAppGrantReview } from "../shared/github-apps";
+import {
+  GITHUB_CAPABILITY,
+  type GitHubAppGrant,
+  type GitHubAppGrantReview,
+} from "../shared/github-apps";
 import {
   accountSelection,
   githubOwnerName,
@@ -30,6 +34,7 @@ import { useDateTime } from "./date-time";
 import { Button } from "./components/ui/button";
 import { Input } from "./components/ui/input";
 import { GitHubAlertApp, collectionOnly } from "./github-alert-app";
+import { useSecretClock } from "./secret-components";
 import "./github-apps.css";
 import "./github-onboarding.css";
 
@@ -274,6 +279,59 @@ export default function AccountOnboarding({ snapshot }: Props) {
   );
 }
 
+function repositoryCount(count: number) {
+  return count === 1 ? "1 repository" : count + " repositories";
+}
+
+function credentialLabel(ref: GitHubCredentialReference) {
+  if (ref.kind === "app") return "GitHub App grant: " + ref.name;
+  if (ref.kind === "token") return "Token: " + ref.name;
+  return ref.name;
+}
+
+function GrantScope({
+  workspaceId,
+  reference,
+}: {
+  workspaceId: string;
+  reference: string;
+}) {
+  const now = useSecretClock();
+  const grants = useQuery({
+    queryKey: ["github-apps", workspaceId, "grants"],
+    queryFn: ({ signal }) =>
+      command<{ grants: GitHubAppGrant[] }>(
+        "github_app_grant_list",
+        { workspaceId },
+        signal,
+      ),
+    retry: false,
+    staleTime: 0,
+  });
+  if (grants.isPending) return <>Checking the workspace grant...</>;
+  const grant = grants.data?.grants.find(
+    (row) =>
+      row.workspaceId === workspaceId &&
+      row.credentialRef === reference &&
+      row.state === "active" &&
+      row.capabilities.includes(GITHUB_CAPABILITY.COLLECTION) &&
+      (!row.expiresAt || Date.parse(row.expiresAt) > now),
+  );
+  if (grants.isError || !grant)
+    return <>Check the repository scope under Manage GitHub access.</>;
+  return (
+    <>
+      Discovery is limited to{" "}
+      {grant.repositories.length === 1
+        ? grant.repositories[0].fullName
+        : repositoryCount(grant.repositories.length) +
+          " in " +
+          grant.account.login}
+      .
+    </>
+  );
+}
+
 function Connection({
   snapshot,
   onScan,
@@ -324,7 +382,8 @@ function Connection({
     credentials.data?.filter(
       (ref) =>
         ref.available !== false &&
-        (!ref.capabilities || ref.capabilities.includes("collection")),
+        (!ref.capabilities ||
+          ref.capabilities.includes(GITHUB_CAPABILITY.COLLECTION)),
     ) ?? [];
   const selected =
     choice ||
@@ -335,6 +394,13 @@ function Connection({
         : "app");
   const existing = sources.find((row) => "source:" + row.id === selected);
   const credential = references.find((row) => "ref:" + row.id === selected);
+  const access =
+    credential ??
+    references.find((ref) => ref.id === existing?.github.credentialRef);
+  const shared =
+    credential &&
+    sources.find((row) => row.github.credentialRef === credential.id);
+  const unavailable = !existing && !credential && selected !== "app";
   const cache = useQueryClient();
   const created = useRef(new Map<string, string>());
   async function discover(reference?: string) {
@@ -387,8 +453,8 @@ function Connection({
   return (
     <>
       <p>
-        Find the repositories your GitHub connection can read. Review them
-        together before adding anything to {snapshot.workspace.name}.
+        Choose how {snapshot.workspace.name} will read GitHub. Review the
+        repositories before importing them.
       </p>
       <div className="account-fields">
         <label>
@@ -411,6 +477,7 @@ function Connection({
         <label>
           Connection
           <select
+            aria-describedby="connection-details"
             disabled={busy}
             value={selected}
             onChange={(event) => {
@@ -420,20 +487,74 @@ function Connection({
               setError(null);
             }}
           >
-            {sources.map((row) => (
-              <option key={row.id} value={"source:" + row.id}>
-                {row.name}
-                {!row.enabled ? " (empty)" : ""}
+            {unavailable ? (
+              <option value={selected} disabled>
+                {credentials.isPending
+                  ? "Loading connections..."
+                  : "Unavailable connection"}
               </option>
-            ))}
-            {references.map((row) => (
-              <option key={row.id} value={"ref:" + row.id}>
-                New source with {row.name}
-              </option>
-            ))}
-            <option value="app">Install a read-only GitHub App</option>
+            ) : null}
+            {sources.length ? (
+              <optgroup label="Use an existing connection">
+                {sources.map((row) => (
+                  <option key={row.id} value={"source:" + row.id}>
+                    {row.name}
+                    {!row.enabled ? " (empty)" : ""}
+                  </option>
+                ))}
+              </optgroup>
+            ) : null}
+            {references.length ? (
+              <optgroup label="Create a connection with saved access">
+                {references.map((row) => (
+                  <option key={row.id} value={"ref:" + row.id}>
+                    {credentialLabel(row)}
+                  </option>
+                ))}
+              </optgroup>
+            ) : null}
+            <optgroup label="Set up new access">
+              <option value="app">Install a read-only GitHub App</option>
+            </optgroup>
           </select>
         </label>
+      </div>
+      <div id="connection-details" role="status">
+        {existing ? (
+          <p>
+            Reuse <strong>{existing.name}</strong>
+            {existing.enabled
+              ? " with " +
+                repositoryCount(existing.repositoryIds.length) +
+                " selected."
+              : ". This connection is empty and disabled."}{" "}
+            Discovery leaves this saved connection unchanged.
+          </p>
+        ) : credential ? (
+          <p>
+            {shared ? (
+              <>Reuse the same access as <strong>{shared.name}</strong>. </>
+            ) : null}
+            Discovery saves a new, empty, disabled connection. Monitoring
+            starts only after you approve the import.
+          </p>
+        ) : selected === "app" && !installing ? (
+          <p>
+            Even workspace owners need a separate deployment setup permit.
+            HQ checks for it before sending you to GitHub.
+          </p>
+        ) : null}
+        {access ? (
+          <p>
+            <strong>{credentialLabel(access)}</strong>
+            <br />
+            {access.kind === "app" ? (
+              <GrantScope workspaceId={workspaceId} reference={access.id} />
+            ) : access.kind === "token" ? (
+              "You'll see only repositories this token can read for the account you enter."
+            ) : null}
+          </p>
+        ) : null}
       </div>
       {login && !valid ? (
         <p role="alert">Enter the account name without a URL or @ sign.</p>
@@ -449,30 +570,19 @@ function Connection({
           </button>
         </p>
       ) : null}
-      {choice &&
-      !existing &&
-      !credential &&
-      choice !== "app" &&
-      !credentials.isPending ? (
+      {unavailable && !credentials.isPending ? (
         <p role="alert">
           This connection is unavailable. Check its permissions or choose
           another.
         </p>
       ) : null}
       {existing || credential ? (
-        <>
-          <p>
-            {credential
-              ? "Discovery saves an empty, disabled source. Collection starts only after you approve the import."
-              : "Discovery reads GitHub without changing any repositories."}
-          </p>
-          <Button
-            disabled={!valid || busy}
-            onClick={() => void action(() => discover(credential?.id))}
-          >
-            Discover repositories
-          </Button>
-        </>
+        <Button
+          disabled={!valid || busy}
+          onClick={() => void action(() => discover(credential?.id))}
+        >
+          Discover repositories
+        </Button>
       ) : null}
       {selected === "app" && !installing ? (
         <Button
@@ -571,7 +681,6 @@ function Connection({
               )
             }
             onRetryGrants={() => {
-              setChoice("");
               void credentials.refetch();
             }}
             onPrepared={(result) => {
