@@ -52,6 +52,8 @@ Batch summaries cover setup, scheduling, collection, and final recovery. Setup f
 
 Application logs accept only a typed, runtime-validated field allowlist. They omit tokens, credential references/digests, authorization and cookie headers, request/response bodies, repository names, provider URLs, branch names, commit messages, raw exceptions, and stack traces. Unexpected runtime/network errors are not mislabeled as request-limit failures. Do not paste raw platform log records into Activity or support messages; use the reference, fixed classification, and relevant counters. Diagnostic logging failure must never change whether an operation is accepted.
 
+For account discovery, filter by `hq.github.account`. Each claimed check records a correlation ID, elapsed time, and outcome. A failed check keeps the previous coverage date. Inspect **Overview** for access changes. Review the connection again after membership, grant, or source changes. Transient failures retry after the lease and provider cooldown.
+
 ## Recovery by outcome
 
 - Permission or feature unavailable: review the selected repository and existing read-only grant; do not infer a clean scan or broaden permissions automatically

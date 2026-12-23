@@ -31,6 +31,8 @@ import {
   expectationReviewGetInput,
 } from "./expectation-review";
 import {
+  accountPauseInput,
+  accountScanInput,
   fleetDiscoveryInput,
   fleetReconciliationPlanInput,
   fleetReconciliationReviewInput,
@@ -328,6 +330,24 @@ export const commands = {
     method: "fleetSources",
     title:
       "List bounded owner-only GitHub source choices without provider reads or credential values",
+    readOnly: true,
+  },
+  fleet_account_scan: {
+    schema: accountScanInput,
+    method: "fleetAccountScan",
+    title: "Discover the complete bounded GitHub owner catalog visible to a source for enrollment review",
+    readOnly: true,
+  },
+  fleet_account_pause: {
+    schema: accountPauseInput,
+    method: "fleetAccountPause",
+    title: "Stop daily discovery and automatic enrollment for a reviewed account revision without changing evidence collection",
+    readOnly: false,
+  },
+  fleet_account_status: {
+    schema: workspaceInput,
+    method: "fleetAccountStatus",
+    title: "Read dated GitHub account enrollment and monitoring coverage with sync failures",
     readOnly: true,
   },
   fleet_discover: {
@@ -1545,6 +1565,7 @@ export function commandAnnotations(name: string, readOnly: boolean) {
   return {
     readOnlyHint: readOnly,
     destructiveHint: [
+      "fleet_account_pause",
       "fleet_reconciliation_apply",
       "projects_organize_apply",
       "expectations_apply",
@@ -1585,6 +1606,7 @@ export function commandAnnotations(name: string, readOnly: boolean) {
     openWorldHint:
       name === "github_refresh" ||
       [
+        "fleet_account_scan",
         "fleet_discover",
         "fleet_reconciliation_plan",
         "attention_connection",

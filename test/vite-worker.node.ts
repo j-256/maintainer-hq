@@ -67,5 +67,6 @@ test("Vite releases replace development bindings and enable only reviewed capabi
   });
   assert.deepEqual(enabled.triggers, [
     { type: "scheduled", schedule: "* * * * *" },
+    { type: "scheduled", schedule: "*/5 * * * *" },
   ]);
 });

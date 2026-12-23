@@ -38,7 +38,7 @@ These bounds apply to an individual operation. Total cost depends on traffic, fa
 | Workspace PRs | Each [saved sample page](repository-work.md#shared-command-and-bounds) rechecks local authority in D1. App records have a smaller page allowance for grant and authority checks. A full explicit batch starts up to ten separate Work reads, each subject to the shared budget. Hosted Free CPU and query usage remain unverified. |
 | Repository overview | `repository_context` reads local associations and exact counts. The separate `activity_feed` query runs while the section is open. JSON membership scans consume CPU and rows. |
 | Releases and repository work | An uncached release read uses at most one GraphQL query and one immutable-SHA comparison. PR and issue context uses at most two GraphQL queries. [Releases](releases.md) and [repository work](repository-work.md) |
-| Fleet discovery | One GraphQL query per uncached page. Review verification uses at most two within one deadline. Discovery shares the credential budget and cooldowns for contextual reads. [Fleet enrollment](fleet-enrollment.md) |
+| Fleet discovery | One GraphQL query per uncached page. Account discovery uses up to four pages. Page review verification uses at most two queries within one deadline. Discovery shares the credential budget and cooldowns for contextual reads. [Fleet enrollment](fleet-enrollment.md) |
 
 Five-minute caches and a shared credential budget of ten contextual collections per minute limit repeated provider reads. Leases, counters, parsing, and notifications still consume CPU or D1 operations.
 
@@ -50,6 +50,8 @@ Five-minute caches and a shared credential budget of ten contextual collections 
 | Fleet enrollment | The byte-bounded cache holds the latest discovery. Apply writes local identities, receipts, Activity, and structural clocks. Pending-plan cleanup leaves applied history intact. |
 
 After an interrupted edit, inspect its original review ID. Opening a GitHub receipt reads the selected result and bounded source history.
+
+**Account imports.** A local App fixture with 100 granted repositories and one existing HQ repository used 563 D1 calls on cold discovery, 371 preparing a warm review, and 34 applying it. The largest statement used 95 parameters. Reproduce with `npx vitest run test/github-app-discovery-authority.test.ts --reporter=verbose --silent=false` and inspect `APP_RESOURCE_ACCOUNT`. Discovery and preparation exceed the [D1 Free limit](https://developers.cloudflare.com/d1/platform/limits/) of 50 queries per Worker invocation, checked 2026-12-23. Paid permits 1,000. Exceeding the limit interrupts the request. Recover the same review before retrying. Smaller grants reduce authority work without guaranteeing Free compatibility. One due account runs per separate five-minute invocation to isolate it from evidence collection. Deployment CPU, simultaneous account backlogs, and live provider latency are unverified. [App capacity](github-app-reference.md#resource-limits-and-free-plan-compatibility)
 
 **Linked resources.** `COVERAGE_LIMITS` caps provider fanout and the shared workspace read budget. Hookrelay and Monitoring share 12 calls per check. Hookrelay reads up to eight subscription pages per connection, reusing one inventory. The browser does not poll, and fleet assessment makes no per-repository provider calls.
 

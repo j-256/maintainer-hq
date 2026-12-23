@@ -26,6 +26,7 @@ export type GitHubAuthorityFence = {
   workspaceId: string;
   connectionId: string;
   connectionRevision: number;
+  emptyDiscovery?: true;
   connectionKind: "source" | "configuration" | "configuration-admission";
   repositoryId: string | null;
   repositoryFullName: string;
@@ -67,6 +68,7 @@ export type GitHubCredentialRequest = {
   capability: GitHubCapability;
   connectionId: string;
   connectionRevision: number;
+  emptyDiscovery?: true;
   binding: GitHubRequestBinding;
   connectionKind?: "source" | "configuration" | "configuration-admission";
   actorCapability?: Capability;

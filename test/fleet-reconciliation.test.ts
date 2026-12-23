@@ -14,7 +14,9 @@ import {
   LIMITS,
   type Principal,
 } from "../shared/domain";
+import { ACCOUNT_SYNC_CRON } from "../shared/schedules";
 import {
+  accountSelection,
   FLEET_DISCOVERY_LIMITS,
   type FleetReconciliationInput,
   type FleetReconciliationReview,
@@ -22,6 +24,7 @@ import {
 import { commands, commandAnnotations } from "../shared/commands";
 import { WorkspaceService } from "../worker/service";
 import { FleetReconciliationService } from "../worker/fleet-reconciliation";
+import { runAccountSync } from "../worker/fleet-account-runner";
 import { FleetAuthority } from "../worker/fleet-authority";
 import { createApplication } from "../worker/app";
 import { callCommand, clientConfiguration } from "../cli/client";
@@ -969,5 +972,268 @@ describe("Reviewed GitHub fleet reconciliation", () => {
         })
       ).state,
     ).toBe("ready");
+  });
+});
+describe("GitHub account onboarding", () => {
+  const scope = {
+    workspaceId: "alpha",
+    sourceId: "empty",
+    sourceRevision: 1,
+    owner: "Example",
+  };
+  const workspace = { workspaceId: scope.workspaceId };
+  const day = 86400000;
+  const prepare = async (
+    mode: "automatic" | "review" | "manual" = "review",
+    revision = 1,
+  ) => {
+    const scan = await as().fleetAccountScan({
+      ...scope,
+      sourceRevision: revision,
+    });
+    const { owner, policyRevision, scanId } = scan;
+    return as().fleetReconciliationPlan({
+      ...workspace,
+      sourceId: scope.sourceId,
+      sourceRevision: revision,
+      reviewId: crypto.randomUUID(),
+      account: { owner, policyRevision, scanId, mode },
+      selections: scan.candidates
+        .filter((c) => c.state === "new" && c.key !== "node-3")
+        .map((c) => accountSelection(c)!),
+    });
+  };
+  const repositories = (count: number) =>
+    Array.from({ length: count }, (_, i) => ({
+      ...api(
+        "node-" + i,
+        "example/" + (i === 0 ? "Project" : "repo-" + i),
+        i === 1,
+      ),
+      isFork: i === 2,
+    }));
+  const pages = (rows: ReturnType<typeof repositories>, partial = false) =>
+    provider(({ variables }) => {
+      const offset = Number(variables.after ?? 0);
+      const end = offset + FLEET_DISCOVERY_LIMITS.PAGE_SIZE;
+      const hasNextPage = end < rows.length;
+      return Response.json({
+        data: {
+          catalog: {
+            login: "example",
+            repositories: {
+              totalCount: rows.length + (partial && offset ? 1 : 0),
+              pageInfo: {
+                hasNextPage,
+                endCursor: hasNextPage ? String(end) : null,
+              },
+              nodes: rows.slice(offset, end),
+            },
+          },
+        },
+      });
+    });
+  beforeEach(async () => {
+    await as().githubSourceEnroll({
+      ...workspace,
+      sourceId: "empty",
+      source: {
+        name: "Empty",
+        enabled: false,
+        freshnessMinutes: 30,
+        refreshIntervalMinutes: 15,
+        credentialRef: "personal",
+        repositoryIds: [],
+      },
+    });
+  });
+  it("reviews a paginated account once, atomically adds projects, and recovers concurrent Apply", async () => {
+    const reads = pages(repositories(100));
+    const plan = await prepare();
+    expect(reads).toHaveBeenCalledTimes(4);
+    expect(plan.state).toBe("ready");
+    expect(plan.projects).toHaveLength(99);
+    expect(plan.projects).toContainEqual(
+      expect.objectContaining({ name: "Project (2)" }),
+    );
+    expect(plan.changes.find((c) => c.githubId === "node-1")).toMatchObject({
+      after: { lifecycle: "archived", classification: "reference" },
+      collectedAfter: false,
+    });
+    expect(plan.changes.find((c) => c.githubId === "node-2")).toMatchObject({
+      after: { classification: "watchlist" },
+      collectedAfter: true,
+    });
+    expect(await count("projects")).toBe(1);
+    const result = await Promise.all([
+      as().fleetReconciliationApply(applyInput(plan)),
+      as().fleetReconciliationApply(applyInput(plan)),
+    ]);
+    expect(result[0]).toEqual(result[1]);
+    expect(await count("projects")).toBe(100);
+    expect(await count("repositories")).toBe(101);
+    expect(
+      await as().githubSourceGet({ ...workspace, sourceId: "empty" }),
+    ).toMatchObject({ enabled: true, revision: 2 });
+    expect(await as().fleetAccountStatus(workspace)).toMatchObject([
+      {
+        active: 99,
+        enrolled: 98,
+        monitored: 98,
+        changed: 0,
+        absent: 0,
+        issue: null,
+      },
+    ]);
+    expect(await as().fleetAccountStatus({ workspaceId: "beta" })).toEqual([]);
+    expect(reads).toHaveBeenCalledTimes(4);
+  });
+  it("never applies partial, over-capacity, or stale discovery", async () => {
+    pages(repositories(60), true);
+    await expect(prepare()).rejects.toMatchObject({
+      code: "provider_unavailable",
+    });
+    now += day;
+    pages(repositories(101));
+    await expect(prepare()).rejects.toMatchObject({ code: "capacity" });
+    now += day;
+    pages(repositories(2));
+    const scan = await as().fleetAccountScan(scope);
+    now += day;
+    pages(repositories(3));
+    await expect(
+      as().fleetReconciliationPlan({
+        ...workspace,
+        sourceId: "empty",
+        sourceRevision: 1,
+        reviewId: crypto.randomUUID(),
+        account: {
+          owner: scan.owner,
+          mode: "review",
+          policyRevision: 0,
+          scanId: scan.scanId,
+        },
+        selections: [],
+      }),
+    ).rejects.toMatchObject({ code: "revision_conflict" });
+    expect(await count("github_account_sync")).toBe(0);
+  });
+  it("rejects unauthorized discovery and nonempty disabled sources before contacting GitHub", async () => {
+    const reads = pages(repositories(1));
+    await expect(
+      as({ subject: "operator", displayName: "Operator" }).fleetAccountScan(
+        scope,
+      ),
+    ).rejects.toMatchObject({ code: "forbidden" });
+    await expect(
+      as().fleetAccountScan({ ...scope, workspaceId: "beta" }),
+    ).rejects.toMatchObject({ code: "not_found" });
+    await bindings.HQ_DB.prepare(
+      "UPDATE connections SET enabled=0 WHERE id='github'",
+    ).run();
+    await expect(
+      as().fleetAccountScan({ ...scope, sourceId: "github" }),
+    ).rejects.toMatchObject({ code: "revision_conflict" });
+    expect(reads).not.toHaveBeenCalled();
+  });
+  it("detects renames, archives, and loss of visibility without changing existing records", async () => {
+    pages(repositories(6));
+    await as().fleetReconciliationApply(applyInput(await prepare()));
+    now += day;
+    const rows = repositories(7);
+    rows[0].nameWithOwner = "example/renamed";
+    rows[2].isArchived = true;
+    rows.splice(4, 1);
+    pages(rows);
+    await runAccountSync(runtime, () => now);
+    expect(await as().fleetAccountStatus(workspace)).toMatchObject([
+      { active: 4, enrolled: 2, changed: 2, absent: 1, issue: null },
+    ]);
+    const scan = await as().fleetAccountScan({ ...scope, sourceRevision: 2 });
+    expect(scan.absent).toEqual(["example/repo-4"]);
+    expect(scan.candidates.filter((c) => c.state === "changed")).toHaveLength(
+      2,
+    );
+    expect(await count("repositories")).toBe(7);
+  });
+  it("enrolls only future identities on opt-in and stops after authority drift", async () => {
+    pages(repositories(4));
+    await as().fleetReconciliationApply(applyInput(await prepare("automatic")));
+    now += day;
+    const reads = pages(repositories(6));
+    await Promise.all([
+      runAccountSync(runtime, () => now),
+      runAccountSync(runtime, () => now),
+    ]);
+    expect(reads).toHaveBeenCalledTimes(1);
+    expect(await as().fleetAccountStatus(workspace)).toMatchObject([
+      { active: 5, enrolled: 4, monitored: 4, mode: "automatic", issue: null },
+    ]);
+    expect(
+      await bindings.HQ_DB.prepare(
+        "SELECT id FROM repositories WHERE full_name='example/repo-3'",
+      ).first(),
+    ).toBeNull();
+    now += day;
+    await bindings.HQ_DB.prepare(
+      "UPDATE members SET revision=revision+1 WHERE subject='owner'",
+    ).run();
+    await runAccountSync(runtime, () => now);
+    expect(reads).toHaveBeenCalledTimes(1);
+    expect(await as().fleetAccountStatus(workspace)).toMatchObject([
+      { issue: "revision_conflict" },
+    ]);
+  });
+  it("stops account checks without provider access and invalidates outstanding reviews", async () => {
+    const reads = pages(repositories(2));
+    await as().fleetReconciliationApply(applyInput(await prepare("automatic")));
+    const pending = await prepare("review", 2);
+    const pause = { ...workspace, sourceId: "empty", policyRevision: 1 };
+    await expect(
+      as({ subject: "operator", displayName: "Operator" }).fleetAccountPause(
+        pause,
+      ),
+    ).rejects.toMatchObject({ code: "forbidden" });
+    expect(await as().fleetAccountPause(pause)).toMatchObject({
+      mode: "manual",
+      policyRevision: 2,
+    });
+    await expect(
+      as().fleetReconciliationApply(applyInput(pending)),
+    ).rejects.toMatchObject({ code: "revision_conflict" });
+    await expect(as().fleetAccountPause(pause)).rejects.toMatchObject({
+      code: "revision_conflict",
+    });
+    now += day;
+    await runAccountSync(runtime, () => now);
+    expect(reads).toHaveBeenCalledTimes(2);
+    expect(await as().fleetAccountStatus(workspace)).toMatchObject([
+      { mode: "manual", monitored: 1 },
+    ]);
+  });
+  it("runs account checks separately from evidence collection", async () => {
+    const reads = pages(repositories(2));
+    await as().fleetReconciliationApply(applyInput(await prepare()));
+    await bindings.HQ_DB.prepare(
+      "UPDATE github_account_sync SET next_scan_at='2000-01-01'",
+    ).run();
+    await createApplication(async () => OWNER).scheduled(
+      { cron: ACCOUNT_SYNC_CRON } as ScheduledController,
+      runtime,
+    );
+    expect(reads).toHaveBeenCalledTimes(2);
+    expect(await count("github_refreshes")).toBe(0);
+  });
+  it("prevents concurrent policy replacement even when the source did not change", async () => {
+    pages(repositories(0));
+    const a = await prepare("manual"),
+      b = await prepare("automatic");
+    await as().fleetReconciliationApply(applyInput(a));
+    await expect(
+      as().fleetReconciliationApply(applyInput(b)),
+    ).rejects.toMatchObject({ code: "revision_conflict" });
+    expect(await as().fleetAccountStatus(workspace)).toMatchObject([
+      { mode: "manual", active: 0, enrolled: 0 },
+    ]);
   });
 });

@@ -20,6 +20,7 @@ const context = z.object({
   repositoryId: identity,
 });
 const diagnosticSchema = z.discriminatedUnion("event", [
+  z.object({ event: z.literal("hq.github.account"), correlationId: z.uuid(), state: z.enum(["checked", "enrolled", "failed"]), code: z.string().regex(/^[a-z_]{1,80}$/).nullable(), elapsedMs: elapsed }).strict(),
   z.object({ event: z.literal("hq.monitoring.probe"), reference: z.uuid(), workspaceId: identity,
     state: z.enum(["running", "succeeded", "failed", "indeterminate"]),
     outcome: z.enum(["success", "failure"]).nullable(),

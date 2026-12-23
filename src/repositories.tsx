@@ -304,6 +304,16 @@ export function RepositoriesView({
           )}
         </div>
         <div className="resource-actions">
+          {!scopedProject &&
+          canEdit &&
+          snapshot.capabilities.includes(CAPABILITY.ADMIN) ? (
+            <Link
+              className="quiet-link"
+              to={"/overview?connect=1&workspace=" + snapshot.workspace.id}
+            >
+              Import from GitHub
+            </Link>
+          ) : null}
           {additionalActions}
           {!scopedProject &&
           snapshot.capabilities.includes(CAPABILITY.ADMIN) ? (

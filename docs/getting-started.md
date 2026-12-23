@@ -14,6 +14,10 @@ You'll need your installation's dashboard URL and an **Owner** or **Operator** r
 
 **No workspace listed?** Ask the owner for an invitation. HQ does not send an invitation email. If you're setting up a new installation, follow [first-owner setup](access.md#first-owner-setup).
 
+## Bring in your GitHub repositories
+
+As a workspace owner, choose **Overview > Connect GitHub**. Enter the account name, choose a connection, and [review the discovered repositories](fleet-enrollment.md#import-a-github-account). HQ can create the projects and start monitoring active repositories in one import. Check the enrolled count on **Overview** and open **Coverage gaps** while the first results arrive.
+
 ## Add a project and its repository
 
 1. Open **Projects** and choose **Create project**.

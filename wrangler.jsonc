@@ -19,7 +19,7 @@
     "subrequests": 1000,
   },
   "triggers": {
-    "crons": ["* * * * *"],
+    "crons": ["* * * * *", "*/5 * * * *"],
   },
   "assets": {
     "binding": "ASSETS",

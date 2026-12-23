@@ -1,5 +1,5 @@
 import { lazy, Suspense, useEffect, useRef, useState } from "react";
-import { useQueries } from "@tanstack/react-query";
+import { useMutation, useQueries, useQuery } from "@tanstack/react-query";
 import { Link, useSearchParams } from "react-router-dom";
 import {
   ChevronLeft,
@@ -32,6 +32,7 @@ import { triageGroups, TRIAGE_LIMITS } from "../shared/triage";
 import { pullAttention } from "../shared/workspace-pulls";
 import {
   FLEET_REVIEW_PARAM,
+  type AccountStatus,
   type FleetDiscoveryResult,
 } from "../shared/fleet-discovery";
 import { Input } from "./components/ui/input";
@@ -40,6 +41,7 @@ import { command, RequestError } from "./lib/api";
 import { useDateTime } from "./date-time";
 import "./overview.css";
 
+const ACCOUNT_STATUS_INTERVAL_MS = 5 * 60 * 1000;
 const ATTENTION_PRESENTATION = {
   problem: { Icon: CircleX, tone: "danger" },
   review: { Icon: Clock3, tone: "warning" },
@@ -87,6 +89,23 @@ export function OverviewView({ snapshot }: { snapshot: Snapshot }) {
   const canEnroll =
     snapshot.capabilities.includes(CAPABILITY.ADMIN) &&
     snapshot.capabilities.includes(CAPABILITY.EDIT);
+  const accounts = useQuery({
+    queryKey: ["github-accounts", workspaceId, snapshot.principal.subject],
+    enabled: canEnroll,
+    queryFn: ({ signal }) =>
+      command<AccountStatus[]>("fleet_account_status", { workspaceId }, signal),
+    retry: false,
+    refetchInterval: ACCOUNT_STATUS_INTERVAL_MS,
+  });
+  const pause = useMutation({
+    mutationFn: (row: AccountStatus) =>
+      command("fleet_account_pause", {
+        workspaceId,
+        sourceId: row.sourceId,
+        policyRevision: row.policyRevision,
+      }),
+    onSettled: () => accounts.refetch(),
+  });
   const pulls = usePulls(snapshot, now);
   const category =
     ATTENTION_CATEGORIES.find((value) => value === params.get("attention")) ??
@@ -272,6 +291,13 @@ export function OverviewView({ snapshot }: { snapshot: Snapshot }) {
             Maintained repos
           </Link>
           <Link to={attentionHref("/pulls", workspaceId)}>Pull requests</Link>
+          {canEnroll && accounts.data?.length ? (
+            <Link
+              to={attentionHref("/overview", workspaceId, { connect: "1" })}
+            >
+              Connect GitHub
+            </Link>
+          ) : null}
           {canEnroll ? (
             <button ref={enrollmentButton} onClick={() => setEnrolling(true)}>
               Review enrollment
@@ -279,6 +305,108 @@ export function OverviewView({ snapshot }: { snapshot: Snapshot }) {
           ) : null}
         </div>
       </div>
+      {canEnroll ? (
+        <section
+          className="account-coverage"
+          aria-label="GitHub account coverage"
+        >
+          {pause.error ? <p role="alert">{pause.error.message}</p> : null}
+          {accounts.data?.map((row) => {
+            const missing = row.active - row.enrolled;
+            const review = missing
+              ? "Review " + missing + " missing"
+              : row.changed || row.absent || row.issue
+                ? "Review changes"
+                : "Check account";
+            return (
+              <div key={row.sourceId}>
+                <p>
+                  <strong>{row.owner}</strong> {row.enrolled} of {row.active}{" "}
+                  active repositories enrolled, {row.monitored} monitored
+                  {row.changed ? " / " + row.changed + " changes" : null}
+                  {row.absent
+                    ? " / " + row.absent + " no longer visible"
+                    : null}
+                  <small>
+                    {row.mode === "manual"
+                      ? "Manual"
+                      : row.mode === "automatic"
+                        ? "Automatic enrollment"
+                        : "Daily review"}{" "}
+                    /{" "}
+                    {row.issue
+                      ? "Check access or settings. Last successful scan"
+                      : "Checked"}{" "}
+                    {dates.dateTime(row.checkedAt)}
+                  </small>
+                </p>
+                <div className="triage-links">
+                  <Link
+                    to={attentionHref("/overview", workspaceId, {
+                      connect: "1",
+                      owner: row.owner,
+                      source: row.sourceId,
+                    })}
+                  >
+                    {review}
+                  </Link>
+                  {row.mode !== "manual" ? (
+                    <details>
+                      <summary>Schedule</summary>
+                      <p>
+                        Stop account discovery and automatic enrollment.
+                        Evidence collection continues.
+                      </p>
+                      <button
+                        disabled={pause.isPending}
+                        aria-label={"Stop daily checks for " + row.owner}
+                        onClick={() => pause.mutate(row)}
+                      >
+                        Stop daily checks
+                      </button>
+                    </details>
+                  ) : null}
+                </div>
+              </div>
+            );
+          })}
+          {!accounts.data?.length || accounts.error ? (
+            <div>
+              {accounts.error ? (
+                <p role="alert">
+                  GitHub enrollment coverage unavailable.{" "}
+                  <button
+                    className="quiet-link"
+                    onClick={() => void accounts.refetch()}
+                  >
+                    Retry
+                  </button>
+                </p>
+              ) : !accounts.data?.length ? (
+                <p>
+                  {snapshot.repositories.length
+                    ? "Check which repositories are missing from HQ."
+                    : "Bring your repositories into HQ and start checking for work."}
+                </p>
+              ) : null}
+              {!accounts.data?.length ? (
+                <Button
+                  variant={snapshot.repositories.length ? "outline" : "default"}
+                  asChild
+                >
+                  <Link
+                    to={attentionHref("/overview", workspaceId, {
+                      connect: "1",
+                    })}
+                  >
+                    Connect GitHub
+                  </Link>
+                </Button>
+              ) : null}
+            </div>
+          ) : null}
+        </section>
+      ) : null}
       <div
         className="attention-metrics"
         role="group"

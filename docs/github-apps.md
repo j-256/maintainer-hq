@@ -7,6 +7,8 @@ description: Grant a workspace access to selected repositories, recover registra
 
 As a workspace owner connecting HQ to GitHub, start in **Settings > GitHub evidence > Authentication**. Select an accepted grant for the intended repositories and capabilities. Save the connection and inspect a new refresh or reviewed operation. If a suitable grant is missing, request access from your deployment setup operator.
 
+For a first import, [Connect GitHub](fleet-enrollment.md#import-a-github-account) guides a permitted workspace owner through installing a collection-only App and accepting the exact repository list. The installation can cover all repositories. The workspace grant remains limited to the reviewed identities.
+
 ## Deployment and workspace ownership
 
 The deployment operator owns App registration and installation offers. Each workspace owner accepts only the repositories and capabilities their workspace needs. Several workspaces can use the same App with different grants. Hookrelay uses its own registration and keys for repository webhooks. [Hook setup](hooks.md)

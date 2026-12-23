@@ -1,3 +1,4 @@
+import { SOURCE_LIMITS } from "./sources";
 import { z } from "zod";
 import {
   idSchema,
@@ -23,7 +24,9 @@ export const FLEET_REVIEW_PARAM = "fleetReview";
 export const FLEET_REQUEST_INTERRUPTED =
   "The enrollment request was interrupted. Recover the saved review or retry the same review ID. A submitted Apply may still finish; do not start a replacement operation until its outcome is known.";
 export function fleetCommandTimeout(name: string) {
-  return name === "fleet_discover" || name.startsWith("fleet_reconciliation_")
+  return name === "fleet_account_scan" ||
+    name === "fleet_discover" ||
+    name.startsWith("fleet_reconciliation_")
     ? FLEET_DISCOVERY_LIMITS.CLIENT_TIMEOUT_MS
     : undefined;
 }
@@ -94,6 +97,7 @@ export const discoveredRepositorySchema = z
     description: repositoryFields.shape.description,
     archived: z.boolean(),
     private: z.boolean(),
+    fork: z.boolean().optional(),
   })
   .strict();
 export type DiscoveredRepository = z.infer<typeof discoveredRepositorySchema>;
@@ -176,6 +180,49 @@ export type FleetDiscoveryResult = {
   candidates: FleetCandidate[];
   nextScope: FleetDiscoveryScope | null;
 };
+export const accountScanInput = workspaceInput
+  .extend({
+    sourceId: idSchema,
+    sourceRevision: revision,
+    owner: githubOwnerName.toLowerCase(),
+  })
+  .strict();
+export const accountPauseInput = workspaceInput
+  .extend({
+    sourceId: idSchema,
+    policyRevision: revision,
+  })
+  .strict();
+export const accountModes = ["review", "automatic", "manual"] as const;
+export type AccountMode = (typeof accountModes)[number];
+const accountReview = z
+  .object({
+    owner: githubOwnerName.toLowerCase(),
+    scanId: z.string().regex(/^[a-f0-9]{64}$/),
+    policyRevision: z.number().int().nonnegative().safe(),
+    mode: z.enum(accountModes),
+  })
+  .strict();
+export type AccountScan = z.infer<typeof accountReview> & {
+  observedAt: string;
+  candidates: FleetCandidate[];
+  grantLimited: boolean;
+  previousOwner: string | null;
+  absent: string[];
+};
+export type AccountStatus = {
+  sourceId: string;
+  owner: string;
+  mode: AccountMode;
+  policyRevision: number;
+  checkedAt: string;
+  active: number;
+  enrolled: number;
+  monitored: number;
+  changed: number;
+  absent: number;
+  issue: string | null;
+};
 const selectionSchema = z
   .object({
     githubId: githubNodeId,
@@ -187,6 +234,7 @@ const selectionSchema = z
     projectId: idSchema.nullable(),
     projectRevision: revision.nullable(),
     collect: z.boolean(),
+    newProject: z.literal(true).optional(),
   })
   .strict()
   .refine(
@@ -194,9 +242,11 @@ const selectionSchema = z
       value.repositoryId === null
         ? value.revision === null &&
           value.classification !== null &&
-          value.projectId !== null &&
-          value.projectRevision !== null
-        : value.revision !== null &&
+          (value.newProject
+            ? value.projectId === null && value.projectRevision === null
+            : value.projectId !== null && value.projectRevision !== null)
+        : !value.newProject &&
+          value.revision !== null &&
           value.classification === null &&
           value.projectId === null &&
           value.projectRevision === null,
@@ -207,13 +257,22 @@ export const fleetReconciliationPlanInput = workspaceInput
     sourceId: idSchema,
     sourceRevision: revision,
     reviewId: z.uuid(),
-    selections: z
-      .array(selectionSchema)
-      .min(1)
-      .max(FLEET_DISCOVERY_LIMITS.SELECTIONS),
+    account: accountReview.optional(),
+    selections: z.array(selectionSchema).max(SOURCE_LIMITS.REPOSITORIES),
   })
   .strict()
   .superRefine((input, context) => {
+    if (
+      !input.account &&
+      (!input.selections.length ||
+        input.selections.length > FLEET_DISCOVERY_LIMITS.SELECTIONS ||
+        input.selections.some((row) => row.newProject))
+    )
+      context.addIssue({
+        code: "custom",
+        message:
+          "Use account discovery to create projects or review a full account.",
+      });
     const old = input.selections.filter((row) => row.repositoryId !== null);
     if (
       new Set(input.selections.map((row) => row.githubId)).size !==
@@ -275,7 +334,34 @@ export type FleetReconciliationReview = {
     afterCount: number;
   };
   fields: FleetReconciliationInput;
+  projects?: { id: string; name: string; lifecycle: "active" | "archived" }[];
   changes: FleetReconciliationChange[];
   state: "ready" | "stale" | "expired" | "applied";
   receipt: FleetReconciliationReceipt | null;
 };
+
+export function accountSelection({
+  repository,
+  provider,
+  state,
+}: FleetCandidate): FleetSelection | null {
+  if (!provider || state === "conflict" || state === "unavailable") return null;
+  return {
+    githubId: provider.githubId,
+    fullName: provider.fullName,
+    lifecycle: provider.archived ? "archived" : "active",
+    repositoryId: repository?.id ?? null,
+    revision: repository?.revision ?? null,
+    classification: repository
+      ? null
+      : provider.archived
+        ? "reference"
+        : provider.fork
+          ? "watchlist"
+          : "maintained",
+    projectId: null,
+    projectRevision: null,
+    ...(!repository ? { newProject: true as const } : {}),
+    collect: repository?.collected ?? !provider.archived,
+  };
+}

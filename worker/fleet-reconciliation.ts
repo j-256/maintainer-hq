@@ -25,6 +25,11 @@ import {
   authorizeFleet,
   fleetActorGuard,
 } from "./fleet-authority";
+import {
+  accountRecords,
+  readAccount,
+  type AccountCatalog,
+} from "./fleet-account";
 import { compareFleetRecords } from "./fleet-comparison";
 import { assertFleetLookups, fleetInventory } from "./fleet-discovery";
 import { collectFleetDiscovery } from "./fleet-discovery-client";
@@ -42,6 +47,9 @@ const PLAN_KIND = "fleet.reconcile";
 type PlanRow = { input: string; fingerprint: string; expiresAt: string };
 type Reviewed = {
   fields: FleetReconciliationInput;
+  catalog?: AccountCatalog["records"];
+  projects?: FleetReconciliationReview["projects"];
+  bootstrap?: boolean;
   changes: FleetReconciliationChange[];
   source: FleetReconciliationReview["source"];
   sourceScope: string[];
@@ -125,7 +133,7 @@ export class FleetReconciliationService {
           `SELECT 1 WHERE NOT EXISTS (
           SELECT 1 FROM json_each(?) selected LEFT JOIN projects p
             ON p.workspace_id=? AND p.id=json_extract(selected.value,'$.projectId')
-          WHERE json_type(selected.value,'$.repositoryId')='null'
+          WHERE json_type(selected.value,'$.repositoryId')='null' AND COALESCE(json_extract(selected.value,'$.newProject'),0)=0
             AND (p.id IS NULL OR p.revision<>json_extract(selected.value,'$.projectRevision'))
         )`,
         )
@@ -140,48 +148,53 @@ export class FleetReconciliationService {
     const observed = reviewed.discoveryAuthority
       ? githubDiscoveryAuthoritySql(reviewed.discoveryAuthority)
       : { sql: "1", values: [] };
+    const account = reviewed.fields.account;
+    const policy = account
+      ? {
+          sql: `COALESCE((SELECT revision FROM github_account_sync WHERE workspace_id=scope.wid AND source_id=scope.sid),0)=?
+        AND (SELECT count(*) FROM projects WHERE workspace_id=scope.wid)+?<=?
+        AND NOT EXISTS(SELECT 1 FROM json_each(?) proposed JOIN projects p ON p.workspace_id=scope.wid AND p.name=json_extract(proposed.value,'$.name') COLLATE NOCASE)`,
+          values: [
+            account.policyRevision,
+            reviewed.projects?.length ?? 0,
+            LIMITS.MAX_PROJECTS,
+            JSON.stringify(reviewed.projects ?? []),
+          ],
+        }
+      : { sql: "1", values: [] };
     return {
-      sql: `${actor.sql} AND ${observed.sql}
-        AND EXISTS(SELECT 1 FROM connections WHERE workspace_id=? AND id=? AND provider='github' AND revision=? AND enabled=1 AND credential_ref=? AND configuration_json=?)
-        AND (SELECT count(*) FROM source_repositories WHERE workspace_id=? AND source_id=?)=?
-        AND NOT EXISTS(SELECT 1 FROM json_each(?) selected WHERE NOT EXISTS(SELECT 1 FROM source_repositories sr WHERE sr.workspace_id=? AND sr.source_id=? AND sr.repository_id=selected.value))
-        AND NOT EXISTS(SELECT 1 FROM json_each(?) selected LEFT JOIN repositories r ON r.workspace_id=? AND r.id=json_extract(selected.value,'$.repositoryId')
+      sql: `${actor.sql} AND ${observed.sql} AND EXISTS(SELECT 1 FROM (SELECT ? AS wid, ? AS sid, ? AS changes) scope WHERE ${policy.sql}
+        AND EXISTS(SELECT 1 FROM connections WHERE workspace_id=scope.wid AND id=scope.sid AND provider='github' AND revision=? AND enabled=? AND credential_ref=? AND configuration_json=?)
+        AND (SELECT count(*) FROM source_repositories WHERE workspace_id=scope.wid AND source_id=scope.sid)=?
+        AND NOT EXISTS(SELECT 1 FROM json_each(?) selected WHERE NOT EXISTS(SELECT 1 FROM source_repositories sr WHERE sr.workspace_id=scope.wid AND sr.source_id=scope.sid AND sr.repository_id=selected.value))
+        AND NOT EXISTS(SELECT 1 FROM json_each(scope.changes) selected LEFT JOIN repositories r ON r.workspace_id=scope.wid AND r.id=json_extract(selected.value,'$.repositoryId')
           WHERE (json_type(selected.value,'$.before')<>'null' AND (r.id IS NULL OR r.revision<>json_extract(selected.value,'$.before.revision')))
             OR (json_type(selected.value,'$.before')='null' AND r.id IS NOT NULL))
-        AND NOT EXISTS(SELECT 1 FROM json_each(?) selected JOIN repositories r ON r.workspace_id=? AND r.full_name=json_extract(selected.value,'$.after.fullName')
+        AND NOT EXISTS(SELECT 1 FROM json_each(scope.changes) selected JOIN repositories r ON r.workspace_id=scope.wid AND r.full_name=json_extract(selected.value,'$.after.fullName')
           WHERE r.id<>json_extract(selected.value,'$.repositoryId'))
-        AND NOT EXISTS(SELECT 1 FROM json_each(?) selected JOIN github_repository_identities g ON g.workspace_id=?
+        AND NOT EXISTS(SELECT 1 FROM json_each(scope.changes) selected JOIN github_repository_identities g ON g.workspace_id=scope.wid
           JOIN repositories r ON r.workspace_id=g.workspace_id AND r.id=g.repository_id AND r.full_name=g.full_name
           WHERE (g.repository_id=json_extract(selected.value,'$.repositoryId') AND g.github_id<>json_extract(selected.value,'$.githubId'))
             OR (g.github_id=json_extract(selected.value,'$.githubId') AND g.repository_id<>json_extract(selected.value,'$.repositoryId')))
         AND NOT EXISTS(SELECT 1 FROM json_each(?) selected LEFT JOIN projects p
-          ON p.workspace_id=? AND p.id=json_extract(selected.value,'$.projectId')
-          WHERE json_type(selected.value,'$.repositoryId')='null'
+          ON p.workspace_id=scope.wid AND p.id=json_extract(selected.value,'$.projectId')
+          WHERE json_type(selected.value,'$.repositoryId')='null' AND COALESCE(json_extract(selected.value,'$.newProject'),0)=0
             AND (p.id IS NULL OR p.revision<>json_extract(selected.value,'$.projectRevision')))
-        AND (SELECT count(*) FROM repositories WHERE workspace_id=?)+?<=?`,
+        AND (SELECT count(*) FROM repositories WHERE workspace_id=scope.wid)+?<=?)`,
       values: [
         ...actor.values,
         ...observed.values,
         workspaceId,
         reviewed.source.id,
+        changes,
+        ...policy.values,
         reviewed.source.revision,
+        reviewed.bootstrap ? 0 : 1,
         reviewed.credentialRef,
         reviewed.sourceConfiguration,
-        workspaceId,
-        reviewed.source.id,
         reviewed.sourceScope.length,
         JSON.stringify(reviewed.sourceScope),
-        workspaceId,
-        reviewed.source.id,
-        changes,
-        workspaceId,
-        changes,
-        workspaceId,
-        changes,
-        workspaceId,
         selections,
-        workspaceId,
-        workspaceId,
         reviewed.changes.filter((row) => !row.before).length,
         LIMITS.MAX_REPOSITORIES,
       ],
@@ -293,6 +306,7 @@ export class FleetReconciliationService {
       source: reviewed.source,
       fields: reviewed.fields,
       changes: reviewed.changes,
+      ...(reviewed.projects ? { projects: reviewed.projects } : {}),
       state,
       receipt,
     };
@@ -319,10 +333,11 @@ export class FleetReconciliationService {
       workspaceId,
       sourceId,
       sourceRevision,
+      Boolean(fields.account),
     );
     await this.authorize(workspaceId);
     if (
-      !authority.source.enabled ||
+      (!authority.source.enabled && !authority.bootstrap) ||
       !authority.configured ||
       !authority.credential ||
       !authority.source.credential_ref
@@ -366,56 +381,92 @@ export class FleetReconciliationService {
       fullName: selection.fullName,
       githubId: selection.githubId,
     }));
-    const verification = await readFleetProvider(
-      authority,
-      { kind: "verify", fields },
-      verificationSchema,
-      async (token) => {
-        const options = {
-          now: this.context.now,
-          signal: AbortSignal.timeout(
-            FLEET_DISCOVERY_LIMITS.REQUEST_TIMEOUT_MS,
-          ),
-        };
-        const nodeReads = authority.restrictProviderResult(
-          await collectFleetDiscovery(
-            { kind: "enrolled", cursor: null },
-            nodes,
-            token,
-            options,
-          ),
+    const catalog = fields.account
+      ? await readAccount(authority, fields.account.owner)
+      : null;
+    if (
+      catalog &&
+      (catalog.scanId !== fields.account?.scanId ||
+        (catalog.policy?.revision ?? 0) !== fields.account.policyRevision)
+    )
+      this.conflict();
+    if (authority.discoveryAuthority && fields.account?.mode === "automatic")
+      throw new DomainError(
+        "validation",
+        "App grants have fixed repository lists. Choose daily review or manual discovery.",
+        422,
+      );
+    const checked = catalog
+      ? {
+          observedAt: catalog.observedAt,
+          read: { state: "observed" as const },
+          records: accountRecords(catalog.records).map((record) => ({
+            ...record,
+            repositoryId:
+              names.find(
+                (lookup) =>
+                  lookup.fullName.toLowerCase() ===
+                  record.repository!.fullName.toLowerCase(),
+              )?.repositoryId ?? null,
+          })),
+        }
+      : null;
+    const verification = checked
+      ? {
+          state: "ready",
+          nextReadAt: null,
+          evidence: { nodes: checked, names: checked },
+        }
+      : await readFleetProvider(
+          authority,
+          { kind: "verify", fields },
+          verificationSchema,
+          async (token) => {
+            const options = {
+              now: this.context.now,
+              signal: AbortSignal.timeout(
+                FLEET_DISCOVERY_LIMITS.REQUEST_TIMEOUT_MS,
+              ),
+            };
+            const nodeReads = authority.restrictProviderResult(
+              await collectFleetDiscovery(
+                { kind: "enrolled", cursor: null },
+                nodes,
+                token,
+                options,
+              ),
+            );
+            await assertFleetLookups(authority, lookups);
+            await this.authorize(workspaceId);
+            await authority.assertLive();
+            const nameReads =
+              names.length &&
+              nodeReads.read.state === "observed" &&
+              !nodeReads.retryAt
+                ? authority.restrictProviderResult(
+                    await collectFleetDiscovery(
+                      { kind: "enrolled", cursor: null },
+                      names,
+                      token,
+                      options,
+                    ),
+                  )
+                : null;
+            return {
+              nodes: nodeReads,
+              names: nameReads,
+              retryAt:
+                [nodeReads.retryAt, nameReads?.retryAt]
+                  .filter((value): value is string => Boolean(value))
+                  .sort()
+                  .at(-1) ?? null,
+            };
+          },
+          async () => {
+            await assertFleetLookups(authority, lookups);
+            await this.authorize(workspaceId);
+          },
         );
-        await assertFleetLookups(authority, lookups);
-        await this.authorize(workspaceId);
-        await authority.assertLive();
-        const nameReads =
-          names.length &&
-          nodeReads.read.state === "observed" &&
-          !nodeReads.retryAt
-            ? authority.restrictProviderResult(
-                await collectFleetDiscovery(
-                  { kind: "enrolled", cursor: null },
-                  names,
-                  token,
-                  options,
-                ),
-              )
-            : null;
-        return {
-          nodes: nodeReads,
-          names: nameReads,
-          retryAt:
-            [nodeReads.retryAt, nameReads?.retryAt]
-              .filter((value): value is string => Boolean(value))
-              .sort()
-              .at(-1) ?? null,
-        };
-      },
-      async () => {
-        await assertFleetLookups(authority, lookups);
-        await this.authorize(workspaceId);
-      },
-    );
     const verified = verification.evidence;
     if (verification.state !== "ready" || !verified)
       throw new DomainError(
@@ -485,6 +536,33 @@ export class FleetReconciliationService {
           revision: number;
         }
       >();
+    const projects: NonNullable<FleetReconciliationReview["projects"]> = [];
+    const projectNames = new Set(
+      selected.some(({ selection }) => selection.newProject)
+        ? (
+            await this.db
+              .prepare("SELECT name FROM projects WHERE workspace_id=? LIMIT ?")
+              .bind(workspaceId, LIMITS.MAX_PROJECTS)
+              .all<{ name: string }>()
+          ).results.map((p) => p.name.toLowerCase())
+        : [],
+    );
+    const createProject = (
+      fullName: string,
+      lifecycle: RepositoryFields["lifecycle"],
+    ) => {
+      const slug = fullName.split("/")[1];
+      const maxLength = 80;
+      let name = slug.slice(0, maxLength);
+      for (let index = 2; projectNames.has(name.toLowerCase()); index++) {
+        const suffix = " (" + index + ")";
+        name = slug.slice(0, maxLength - suffix.length) + suffix;
+      }
+      projectNames.add(name.toLowerCase());
+      const id = crypto.randomUUID();
+      projects.push({ id, name, lifecycle });
+      return id;
+    };
     const changes: FleetReconciliationChange[] = selected.map(
       ({ selection, row, id }, index) => {
         const stored = beforeRows.results.find((before) => before.id === id);
@@ -513,7 +591,9 @@ export class FleetReconciliationService {
             description:
               before?.description ?? comparisons[index].provider!.description,
             classification: before?.classification ?? selection.classification,
-            projectId: before?.projectId ?? selection.projectId,
+            projectId: selection.newProject
+              ? createProject(selection.fullName, selection.lifecycle)
+              : (before?.projectId ?? selection.projectId),
             expectations: before?.expectations ?? DEFAULT_EXPECTATIONS,
           }),
           collectedBefore: row?.collected ?? false,
@@ -531,7 +611,10 @@ export class FleetReconciliationService {
         .length -
       changes.filter((row) => row.collectedBefore && !row.collectedAfter)
         .length;
-    if (afterCount > SOURCE_LIMITS.REPOSITORIES || afterCount < 1)
+    if (
+      afterCount > SOURCE_LIMITS.REPOSITORIES ||
+      (afterCount < 1 && !authority.bootstrap)
+    )
       throw new DomainError(
         "capacity",
         `An enabled GitHub source needs between 1 and ${SOURCE_LIMITS.REPOSITORIES} collection members. To stop its final member, disable the source and edit its scope in GitHub settings.`,
@@ -550,8 +633,17 @@ export class FleetReconciliationService {
       workspaceId,
       CAPABILITY.ADMIN,
     );
+    if (projectNames.size > LIMITS.MAX_PROJECTS)
+      throw new DomainError(
+        "capacity",
+        "Choose existing projects or select fewer new repositories.",
+        422,
+      );
     const reviewed: Reviewed = {
       fields,
+      ...(catalog
+        ? { catalog: catalog.records, projects, bootstrap: authority.bootstrap }
+        : {}),
       changes,
       sourceScope,
       source: {
@@ -588,8 +680,11 @@ export class FleetReconciliationService {
     const fingerprint = await credentialHash(serialized);
     const createdAt = this.timestamp();
     const expiresAt = new Date(
-      Math.min(this.context.now(), Date.parse(reviewed.observedAt)) +
-        LIMITS.PLAN_TTL_MS,
+      Math.min(
+        Math.min(this.context.now(), Date.parse(reviewed.observedAt)) +
+          LIMITS.PLAN_TTL_MS,
+        authority.discoveryAuthority?.validUntil ?? Infinity,
+      ),
     ).toISOString();
     if (Date.parse(expiresAt) <= this.context.now()) this.conflict();
     await authority.assertLive();
@@ -691,6 +786,7 @@ export class FleetReconciliationService {
       workspaceId,
       reviewed.source.id,
       reviewed.source.revision,
+      reviewed.bootstrap,
     );
     if (
       authority.credential?.hash !== reviewed.credentialHash ||
@@ -747,6 +843,7 @@ export class FleetReconciliationService {
     const written =
       "EXISTS(SELECT 1 FROM operations WHERE id=? AND workspace_id=? AND plan_id=? AND status='succeeded')";
     const writeValues = [writeId, workspaceId, planId];
+    const account = reviewed.fields.account;
     const changeJson = JSON.stringify(reviewed.changes);
     const eventJson = JSON.stringify(events);
     const updatedJson = JSON.stringify(updated);
@@ -778,6 +875,23 @@ export class FleetReconciliationService {
           fingerprint,
           appliedAt,
         ),
+      ...(reviewed.projects?.length
+        ? [
+            this.db
+              .prepare(
+                `INSERT INTO projects(id,workspace_id,name,description,lifecycle,revision,updated_at,write_id)
+        SELECT json_extract(value,'$.id'),?,json_extract(value,'$.name'),'',json_extract(value,'$.lifecycle'),1,?,?
+        FROM json_each(?) WHERE ${written}`,
+              )
+              .bind(
+                workspaceId,
+                appliedAt,
+                writeId,
+                JSON.stringify(reviewed.projects),
+                ...writeValues,
+              ),
+          ]
+        : []),
       this.db
         .prepare(
           `INSERT INTO repositories(id,workspace_id,full_name,description,project_id,classification,lifecycle,expectations_json,revision,updated_at,write_id)
@@ -828,7 +942,7 @@ export class FleetReconciliationService {
         ),
       this.db
         .prepare(
-          `UPDATE connections SET revision=revision+1,write_id=?,next_refresh_at=? WHERE workspace_id=? AND id=? AND ?=1 AND ${written}`,
+          `UPDATE connections SET enabled=1,revision=revision+1,write_id=?,next_refresh_at=? WHERE workspace_id=? AND id=? AND ?=1 AND ${written}`,
         )
         .bind(
           writeId,
@@ -914,6 +1028,39 @@ export class FleetReconciliationService {
         SELECT ?,json_extract(value,'$.eventId'),json_extract(value,'$.after.projectId') FROM json_each(?) WHERE json_extract(value,'$.after.projectId') IS NOT NULL AND ${written}`,
         )
         .bind(workspaceId, eventJson, ...writeValues),
+      ...(account
+        ? [
+            this.db
+              .prepare(
+                `INSERT INTO github_account_sync(workspace_id,source_id,revision,owner,mode,subject,member_revision,token_id,source_revision,credential_hash,baseline_json,records_json,checked_at,next_scan_at)
+         SELECT ?,?,?,?,?,?,?,?,?,?,?,?,?,? WHERE ${written}
+         ON CONFLICT(workspace_id,source_id) DO UPDATE SET revision=excluded.revision,owner=excluded.owner,mode=excluded.mode,subject=excluded.subject,
+           member_revision=excluded.member_revision,token_id=excluded.token_id,source_revision=excluded.source_revision,credential_hash=excluded.credential_hash,
+           baseline_json=excluded.baseline_json,records_json=excluded.records_json,checked_at=excluded.checked_at,next_scan_at=excluded.next_scan_at,issue=NULL`,
+              )
+              .bind(
+                workspaceId,
+                receipt.sourceId,
+                account.policyRevision + 1,
+                account.owner,
+                account.mode,
+                this.principal.subject,
+                reviewed.memberRevision,
+                reviewed.tokenId,
+                receipt.sourceRevision,
+                reviewed.credentialHash,
+                JSON.stringify(reviewed.catalog),
+                JSON.stringify(reviewed.catalog),
+                reviewed.observedAt,
+                account.mode === "manual"
+                  ? null
+                  : new Date(
+                      this.context.now() + SOURCE_LIMITS.DAY_MS,
+                    ).toISOString(),
+                ...writeValues,
+              ),
+          ]
+        : []),
       this.db
         .prepare(
           `UPDATE action_plans SET applied_at=? WHERE workspace_id=? AND id=? AND ${written}`,

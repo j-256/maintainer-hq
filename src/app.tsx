@@ -91,6 +91,7 @@ const RepositoryDetail = lazy(() =>
   })),
 );
 const PullRequests = lazy(() => import("./pull-requests"));
+const AccountOnboarding = lazy(() => import("./github-onboarding"));
 const OverviewView = lazy(() =>
   import("./overview").then((module) => ({ default: module.OverviewView })),
 );
@@ -433,7 +434,17 @@ export function App() {
                     <Route
                       path="/overview"
                       element={
-                        <OverviewView key={data.workspace.id} snapshot={data} />
+                        params.get("connect") === "1" ? (
+                          <AccountOnboarding
+                            key={data.workspace.id}
+                            snapshot={data}
+                          />
+                        ) : (
+                          <OverviewView
+                            key={data.workspace.id}
+                            snapshot={data}
+                          />
+                        )
                       }
                     />
                     <Route

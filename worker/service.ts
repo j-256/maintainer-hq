@@ -60,6 +60,7 @@ import { PersonalCredentials } from "./personal-credentials";
 import { ImportService } from "./import";
 import { ExpectationBulkService } from "./expectation-bulk";
 import { ProjectOrganizationService } from "./project-organization";
+import { scanAccount, accountStatus, pauseAccount } from "./fleet-account";
 import { FleetDiscoveryService } from "./fleet-discovery";
 import { FleetReconciliationService } from "./fleet-reconciliation";
 import { reportActorGuard } from "./report-authority";
@@ -222,6 +223,15 @@ export class WorkspaceService {
 
   private get membership() {
     return new MembershipService(this);
+  }
+  fleetAccountScan(input: unknown) {
+    return scanAccount(this, input);
+  }
+  fleetAccountPause(input: unknown) {
+    return pauseAccount(this, input);
+  }
+  fleetAccountStatus(input: unknown) {
+    return accountStatus(this, input);
   }
   fleetDiscover(input: unknown) {
     return new FleetDiscoveryService(this).discover(input);

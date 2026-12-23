@@ -103,12 +103,14 @@ export class FleetAuthority {
     readonly source: Source,
     readonly credential: Credential,
     readonly memberRevision: number,
+    readonly bootstrap: boolean,
   ) {}
   static async open(
     context: WorkspaceService,
     workspaceId: string,
     sourceId: string,
     revision: number,
+    allowEmpty = false,
   ) {
     const memberRevision = await authorizeFleet(
       context,
@@ -151,6 +153,7 @@ export class FleetAuthority {
       source,
       credential,
       memberRevision,
+      allowEmpty && !source.enabled,
     );
     await authority.assertLive();
     return authority;
@@ -199,6 +202,7 @@ export class FleetAuthority {
       {
         workspaceId: this.workspaceId,
         reference: this.credential.reference,
+        ...(this.bootstrap ? { emptyDiscovery: true as const } : {}),
         connectionId: this.sourceId,
         connectionRevision: this.source.revision,
         binding: {
@@ -282,7 +286,16 @@ export class FleetAuthority {
       .prepare(SOURCE + ` AND ${actor.sql}`)
       .bind(workspaceId, sourceId, ...actor.values)
       .first<Source>();
-    if (!latest) {
+    if (
+      !latest ||
+      (this.bootstrap &&
+        (await context.db
+          .prepare(
+            "SELECT 1 FROM source_repositories WHERE workspace_id=? AND source_id=? LIMIT 1",
+          )
+          .bind(workspaceId, sourceId)
+          .first()))
+    ) {
       await authorizeFleet(context, workspaceId, CAPABILITY.ADMIN);
       throw new DomainError(
         "revision_conflict",
@@ -347,7 +360,8 @@ export async function readFleetProvider<T extends { retryAt: string | null }>(
       );
     }
   };
-  if (!authority.source.enabled) return finish("disabled", null, null);
+  if (!authority.source.enabled && !authority.bootstrap)
+    return finish("disabled", null, null);
   if (!authority.configured || !authority.credential)
     return finish("not_configured", null, null);
   const credential = authority.credential;

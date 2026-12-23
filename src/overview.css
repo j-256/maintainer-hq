@@ -406,3 +406,33 @@
     flex-wrap: wrap;
   }
 }
+.account-coverage {
+  margin-bottom: 12px;
+  font-size: var(--hq-text-ui);
+  border-block: 1px solid var(--border);
+}
+.account-coverage > div {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px 14px;
+  padding-block: 8px;
+}
+.account-coverage .quiet-link {
+  color: var(--hq-accent);
+  font-weight: 550;
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+.account-coverage summary {
+  cursor: pointer;
+}
+.account-coverage details[open] {
+  max-width: 32ch;
+}
+.account-coverage small {
+  display: block;
+  color: var(--muted-foreground);
+  font-size: var(--hq-text-support);
+}
