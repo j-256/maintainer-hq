@@ -71,6 +71,23 @@ export const githubUpdateInput = githubEnrollInput
 export const githubSourceEnabledInput = sourceInput
   .extend({ revision: z.number().int().positive(), enabled: z.boolean() })
   .strict();
+export const githubSourceDeletePlanInput = githubSourceEnabledInput.omit({ enabled: true });
+export const githubSourceDeleteApplyInput = workspaceInput.extend({
+  planId: idSchema,
+  fingerprint: z.string().regex(/^[a-f0-9]{64}$/),
+}).strict();
+export type GitHubSourceDeletion = {
+  workspaceId: string;
+  sourceId: string;
+  revision: number;
+  name: string;
+  enabled: boolean;
+  repositories: string[];
+  account: { owner: string; mode: string; revision: number } | null;
+  planId: string;
+  fingerprint: string;
+  expiresAt: string;
+};
 export const githubRefreshInput = sourceInput
   .extend({
     revision: z.number().int().positive(),

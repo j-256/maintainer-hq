@@ -36,6 +36,7 @@ import { DomainError } from "./errors";
 import type { Env } from "./types";
 import { SourceService } from "./sources";
 import { SOURCE_LIMITS } from "../shared/sources";
+import { GitHubSourceDeletionService } from "./github-source-deletion";
 import {
   GitHubSources,
   GITHUB_SOURCE_SELECT,
@@ -1324,6 +1325,12 @@ export class WorkspaceService {
   }
   githubCredentials(input: unknown) {
     return new GitHubSources(this).credentialReferences(input);
+  }
+  githubSourceDeletePlan(input: unknown) {
+    return new GitHubSourceDeletionService(this).plan(input);
+  }
+  githubSourceDeleteApply(input: unknown) {
+    return new GitHubSourceDeletionService(this).apply(input);
   }
   githubSourceSetEnabled(input: unknown) {
     return new GitHubSources(this).setEnabled(input);

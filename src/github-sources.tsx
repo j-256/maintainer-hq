@@ -22,6 +22,7 @@ import {
   githubRefreshActive,
   githubScheduleNotice,
   type GitHubSource,
+  type GitHubSourceDeletion,
   type GitHubRefresh,
 } from "../shared/github";
 import {
@@ -129,17 +130,24 @@ function GitHubSourceCard({
   source,
   snapshot,
   edit,
+  onDeleted,
   inspect,
 }: {
   source: GitHubSource;
   snapshot: Snapshot;
   edit: () => void;
+  onDeleted: () => void;
   inspect: (id?: string, returnFocus?: HTMLElement | null) => void;
 }) {
   const displaySourceTime = useSourceTime();
-  const [busy, setBusy] = useState(false);
+  const [pending, setPending] = useState<"refresh" | "review" | null>(null);
+  const busy = pending !== null;
   const [error, setError] = useState<string | null>(null);
   const request = useRef<{ id: string; revision: number } | null>(null);
+  const [review, setReview] = useState<GitHubSourceDeletion | null>(null);
+  const [deleting, setDeleting] = useState(false);
+  const [deleteError, setDeleteError] = useState<string | null>(null);
+  const deleteButton = useRef<HTMLButtonElement>(null);
   const historyButton = useRef<HTMLButtonElement>(null);
   const client = useQueryClient();
   const canOperate = snapshot.capabilities.includes(CAPABILITY.OPERATE);
@@ -154,9 +162,58 @@ function GitHubSourceCard({
     source.lastAttemptAt &&
     Date.now() - Date.parse(source.lastAttemptAt) <
       GITHUB_REFRESH_LIMITS.MANUAL_INTERVAL_MS;
+  const workspaceId = snapshot.workspace.id;
+  async function reviewDeletion() {
+    setPending("review");
+    setError(null);
+    setDeleteError(null);
+    try {
+      setReview(await command<GitHubSourceDeletion>(
+        "github_source_delete_plan",
+        { workspaceId, sourceId: source.id, revision: source.revision },
+        AbortSignal.timeout(SOURCE_REQUEST_TIMEOUT_MS),
+      ));
+    } catch (error) {
+      setError(error instanceof Error ? error.message : "Could not review deletion.");
+      void client.invalidateQueries({ queryKey: ["workspace", workspaceId] });
+    } finally {
+      setPending(null);
+    }
+  }
+
+  async function deleteConnection() {
+    if (!review || deleting) return;
+    setDeleting(true);
+    setDeleteError(null);
+    try {
+      await command("github_source_delete_apply",
+        { workspaceId, planId: review.planId, fingerprint: review.fingerprint },
+        AbortSignal.timeout(SOURCE_REQUEST_TIMEOUT_MS),
+      );
+      setReview(null);
+      onDeleted();
+      for (const key of ["github-refresh", "github-refreshes"])
+        client.removeQueries({ queryKey: [key, workspaceId, source.id] });
+      for (const key of ["workspace", "fleet-sources", "github-accounts", "github-coverage"])
+        void client.invalidateQueries({ queryKey: [key, workspaceId] });
+    } catch (error) {
+      if (error instanceof RequestError && error.status === 409) {
+        setReview(null);
+        setError(error.message);
+        void client.invalidateQueries({ queryKey: ["workspace", workspaceId] });
+      } else {
+        setDeleteError(error instanceof RequestError && error.status
+          ? error.message
+          : "Deletion could not be confirmed. Retry with this same review to check the result.");
+      }
+    } finally {
+      setDeleting(false);
+    }
+  }
+
   async function refresh() {
     if (busy) return;
-    setBusy(true);
+    setPending("refresh");
     setError(null);
     if (!request.current || request.current.revision !== source.revision)
       request.current = { id: crypto.randomUUID(), revision: source.revision };
@@ -182,7 +239,7 @@ function GitHubSourceCard({
           "The response was interrupted. A refresh may already be queued. Retry will reuse the same request ID.",
         );
     } finally {
-      setBusy(false);
+      setPending(null);
       void client.invalidateQueries({
         queryKey: ["workspace", snapshot.workspace.id],
       });
@@ -300,7 +357,13 @@ function GitHubSourceCard({
           continues independently.
         </p>
       ) : null}
-      <div className="source-card-footer">
+      <div className="source-card-footer github-connection-actions">
+        {canAdmin ? (
+          <Button ref={deleteButton} variant="destructive" size="sm"
+            disabled={busy || deleting} onClick={() => void reviewDeletion()}>
+            {pending === "review" ? "Reviewing..." : "Delete connection"}
+          </Button>
+        ) : null}
         <div>
           <Button size="sm" variant="outline" asChild>
             <Link
@@ -346,7 +409,7 @@ function GitHubSourceCard({
             onClick={() => void refresh()}
           >
             <RefreshCw size={14} />
-            {busy
+            {pending === "refresh"
               ? "Queuing..."
               : source.github.activeRefreshId
                 ? "Refresh active"
@@ -354,6 +417,50 @@ function GitHubSourceCard({
           </Button>
         </div>
       </div>
+      {review ? (
+        <AlertDialog open onOpenChange={(open) => {
+          if (!open && !deleting) setReview(null);
+        }}>
+          <AlertDialogContent
+            className="github-delete-review"
+            onCloseAutoFocus={(event) => {
+              event.preventDefault();
+              if (!deleting) deleteButton.current?.focus();
+            }}
+          >
+            <AlertDialogHeader>
+              <AlertDialogTitle>Delete {review.name}?</AlertDialogTitle>
+              <AlertDialogDescription>
+                This permanently removes the {review.enabled ? "enabled" : "disabled"} connection
+                from {snapshot.workspace.name}, stops collection, and deletes
+                its evidence and refresh history. This cannot be undone.
+              </AlertDialogDescription>
+            </AlertDialogHeader>
+            <p>Connection ID <code>{review.sourceId}</code></p>
+            {review.account ? (
+              <p>HQ also removes account checks for {review.account.owner} ({review.account.mode}).</p>
+            ) : null}
+            {review.repositories.length ? (
+              <details>
+                <summary>Repositories on this connection ({review.repositories.length})</summary>
+                <ul>{review.repositories.map((name) => <li key={name}>{name}</li>)}</ul>
+              </details>
+            ) : <p>No repositories selected.</p>}
+            <p>
+              Projects, repositories, activity, saved credentials, and App grants
+              stay in HQ. Nothing changes on GitHub.
+            </p>
+            {deleteError ? <p role="alert" className="source-error">{deleteError}</p> : null}
+            <AlertDialogFooter>
+              <AlertDialogCancel disabled={deleting}>Cancel</AlertDialogCancel>
+              <Button variant="destructive" disabled={deleting}
+                onClick={() => void deleteConnection()}>
+                {deleting ? "Deleting..." : "Delete permanently"}
+              </Button>
+            </AlertDialogFooter>
+          </AlertDialogContent>
+        </AlertDialog>
+      ) : null}
     </article>
   );
 }
@@ -1154,8 +1261,12 @@ export function GitHubSources({ snapshot }: { snapshot: Snapshot }) {
       ) : (
         sources.map((source) => (
           <GitHubSourceCard
-            key={source.id}
+            key={snapshot.workspace.id + ":" + source.id}
             source={source}
+            onDeleted={() => {
+              setNotice("Deleted connection " + source.name);
+              requestAnimationFrame(() => document.getElementById("github-sources-heading")?.focus());
+            }}
             snapshot={snapshot}
             edit={() => {
               remember();

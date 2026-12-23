@@ -46,3 +46,10 @@ Select **Authentication** to request or accept a deployment-owned App grant. Own
 - **Refresh history** opens an addressable receipt. **Refresh receipt** rereads saved progress. After interruption, reopen that receipt or reuse the original refresh ID. Activity also links to receipts. [GitHub refresh events](activity.md#github-refresh-events)
 
 The hosted scheduler resumes queued work. Backlog and rate limits can delay a due source. For automation, credential custody, collection limits, and preview behavior, see the [GitHub evidence contract](github-evidence.md).
+
+## Delete a connection
+
+1. As a workspace owner, open **Settings > GitHub evidence > Connections**. Find the old connection and choose **Delete connection**. To pause collection and keep refresh history instead, use **Edit connection** and clear **Enable read-only collection**.
+2. Check the workspace, connection name, repository list, and any account checks. If this is the only source for a repository, deleting it leaves a coverage gap. To keep monitoring, refresh the replacement connection and verify **Coverage** first.
+3. Choose **Delete permanently** to remove the connection, its account checks, evidence, and refresh receipts. Pending work stops. Earlier activity stays visible, but its receipt links can become unavailable. Projects, repositories, tokens, App installations, and workspace grants stay in place.
+4. Look for **Deleted connection** and verify the old card is gone. Saved access can still appear in **Connect GitHub**. To reconnect, create a new connection and refresh it. Deleted history cannot be restored through HQ.

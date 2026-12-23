@@ -21,6 +21,7 @@ import {
 } from "./github-credential-descriptors";
 import { GITHUB_CAPABILITY } from "../shared/github-apps";
 import { githubActorGuard, type GitHubContext } from "./github-authority";
+import { RETIRED_GITHUB_SOURCE } from "./github-source-deletion";
 import type { Env } from "./types";
 
 export type GitHubSourceRow = {
@@ -318,6 +319,7 @@ export class GitHubSources {
         .prepare(
           "INSERT INTO connections (workspace_id, id, name, provider, revision, enabled, freshness_minutes, credential_ref, configuration_json, write_id, next_refresh_at) SELECT ?, ?, ?, 'github', 1, ?, ?, ?, ?, ?, ? WHERE " +
             guard.sql +
+            " AND NOT " + RETIRED_GITHUB_SOURCE +
             " AND (SELECT count(*) FROM connections WHERE workspace_id = ?) < ? ON CONFLICT (workspace_id, id) DO NOTHING",
         )
         .bind(
@@ -333,6 +335,8 @@ export class GitHubSources {
           writeId,
           this.timestamp(),
           ...guard.values,
+          workspaceId,
+          sourceId,
           workspaceId,
           SOURCE_LIMITS.SOURCES,
         ),
@@ -355,6 +359,9 @@ export class GitHubSources {
         )
         .bind(workspaceId, sourceId)
         .first<{ provider: string }>();
+      if (!occupied && await this.db.prepare("SELECT 1 WHERE " + RETIRED_GITHUB_SOURCE)
+        .bind(workspaceId, sourceId).first())
+        throw new DomainError("revision_conflict", "This GitHub connection was deleted. Choose a new source ID.", 409);
       if (!occupied)
         throw new DomainError(
           "capacity",
