@@ -13,11 +13,18 @@ Apply HQ migrations in order and preserve a protected database backup and separa
 | --- | --- |
 | `GITHUB_APP_DEPLOYMENT_ID` | Stable identifier used for encrypted-material bindings and installation quota identity |
 | `GITHUB_APP_ORIGIN` | Exact HTTPS HQ origin without path, query, or fragment |
-| `GITHUB_APP_SETUP_PERMITS` | Bounded JSON list of expiring permits |
+| `GITHUB_APP_SETUP_PERMITS` | Bounded JSON list of temporary or permanent setup permits |
 | `ACCESS_ISSUER`, `ACCESS_AUDIENCE` | Verified human identity boundary matching each permit |
 | `PROVIDER_CREDENTIAL_KEYS` | Protected encryption key ring |
 
-Each permit needs `id`, positive `revision`, `administrativeWorkspaceId`, authenticated `subject`, exact `issuer`, exact `audience`, and ISO `expiresAt`. The subject must be a live owner of the administrative workspace. Expiry ends setup access while accepted workspace grants retain their own terms. Changing the deployment ID can make existing encrypted material unreadable.
+Changing the deployment ID can make existing encrypted material unreadable.
+
+### Designate a GitHub App administrator
+
+1. Verify the human account's authenticated `subject`, exact `issuer`, and exact `audience` against the deployment. The account must own the workspace named by `administrativeWorkspaceId`. Machine credentials cannot use a setup permit.
+2. Configure the permit in the deployment's protected `GITHUB_APP_SETUP_PERMITS` list. Preserve other entries. Give it a unique `id`, a positive integer `revision`, the identity and workspace fields above, and an explicit `expiresAt`. Use an ISO UTC timestamp for temporary access or the literal string `"never"` for a permanent designation. A missing or null expiry invalidates the list. Deploy support for permanent permits before adding one. Remove those entries before rolling back to a version that requires timestamps.
+3. Sign in as the designated owner and open **Settings > GitHub evidence > Authentication > Manage deployment Apps**. Confirm the registration list loads. A permanent designation survives sign-in renewal. Each setup review, grant offer, and registration attempt still expires. GitHub installation permissions and workspace grants remain separate.
+4. To end access, remove the permit from the deployment. The designated owner can also revoke the exact permit through `github_app_setup_permit_revoke` with `workspaceId`, `permitId`, and `revision` before removal. HQ records the revocation and rejects that revision even if an older configuration is restored. Losing workspace ownership blocks setup while the account lacks that role. Accepted grants keep their own terms.
 
 ## Lifecycle ingress and authority
 

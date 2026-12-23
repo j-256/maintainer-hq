@@ -12,6 +12,7 @@ import { readGitHubAppAuthorityScope } from "../worker/github-app-authority";
 import { GitHubApps } from "../worker/github-app-registrations";
 import { sealGitHubAppMaterial } from "../worker/github-app-crypto";
 import { commands } from "../shared/commands";
+import { GITHUB_APP_LIMITS } from "../shared/github-apps";
 import { githubAppTestKey } from "./helpers/github-app-keys";
 import {
   createGitHubAppFixture,
@@ -259,14 +260,25 @@ describe("GitHub App workspace grants", () => {
       ),
     ).rejects.toMatchObject({ code: "github_app_conflict" });
   });
-  it("rejects a revoked issuer permit without disabling activated grants", async () => {
+  it.each(["timed", "permanent"])("rejects a revoked %s issuer permit without disabling activated grants", async (mode) => {
+    if (mode === "permanent") fixture.designateAdmin();
     await grants().accept(selection(await offer()));
     const pending = await offer("beta", "grant-b");
+    expect(Date.parse(pending.expiresAt)).toBe(
+      fixture.clock.now + GITHUB_APP_LIMITS.SETUP_TTL_MS,
+    );
     await fixture.operator.githubAppSetupPermitRevoke({
       workspaceId: "administration",
       permitId: fixture.permit.id,
       revision: fixture.permit.revision,
     });
+    if (mode === "permanent") fixture.designateAdmin();
+    await expect(
+      fixture.operator.githubAppList({
+        workspaceId: "administration",
+        scope: "administration",
+      }),
+    ).rejects.toMatchObject({ code: "forbidden" });
     await expect(
       new GitHubAppGrants(fixture.as(githubAppTestPrincipal("other"))).accept(
         selection(pending, "beta"),

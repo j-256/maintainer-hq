@@ -6,6 +6,8 @@ import { DomainError } from "./errors";
 import { authorizeHooks, hookActorGuard } from "./hook-authority";
 import type { WorkspaceService } from "./service";
 
+const PERMANENT = "never";
+const permitExpiry = z.union([z.iso.datetime(), z.literal(PERMANENT)]);
 const permitSchema = z
   .object({
     id: idSchema,
@@ -18,7 +20,7 @@ const permitSchema = z
       .regex(/^[^\x00-\x1f\x7f]+$/),
     issuer: z.url().max(2048),
     audience: z.string().min(1).max(300),
-    expiresAt: z.iso.datetime(),
+    expiresAt: permitExpiry,
   })
   .strict();
 export const githubAppOperatorAuthoritySchema = z
@@ -29,7 +31,7 @@ export const githubAppOperatorAuthoritySchema = z
     permitId: idSchema,
     permitRevision: z.number().int().positive(),
     permitFingerprint: z.string().regex(/^[a-f0-9]{64}$/),
-    expiresAt: z.iso.datetime(),
+    expiresAt: permitExpiry,
   })
   .strict();
 export type GitHubAppOperatorAuthority = z.infer<
@@ -87,7 +89,12 @@ export async function requireGitHubAppOperator(
       entry.issuer === env.ACCESS_ISSUER &&
       entry.audience === env.ACCESS_AUDIENCE,
   );
-  if (!permit || Date.parse(permit.expiresAt) <= context.now()) forbidden();
+  if (
+    !permit ||
+    (permit.expiresAt !== PERMANENT &&
+      Date.parse(permit.expiresAt) <= context.now())
+  )
+    forbidden();
   const revoked = await context.db
     .prepare(
       "SELECT 1 FROM github_app_setup_revocations WHERE permit_id=? AND permit_revision=?",
@@ -117,23 +124,52 @@ export async function requireGitHubAppOperator(
     expiresAt: permit.expiresAt,
   };
 }
+
+export function githubAppSetupDeadline(
+  context: WorkspaceService,
+  authority: GitHubAppOperatorAuthority | null,
+) {
+  return new Date(
+    Math.min(
+      context.now() + LIMITS.SETUP_TTL_MS,
+      context.principal.expiresAt ?? Infinity,
+      authority && authority.expiresAt !== PERMANENT
+        ? Date.parse(authority.expiresAt)
+        : Infinity,
+    ),
+  ).toISOString();
+}
+
+function permitGuard(
+  context: WorkspaceService,
+  authority: GitHubAppOperatorAuthority,
+) {
+  const expiry = authority.expiresAt;
+  const timed = expiry !== PERMANENT;
+  return {
+    sql: `NOT EXISTS(SELECT 1 FROM github_app_setup_revocations WHERE permit_id=? AND permit_revision=?)
+      ${timed ? "AND ?>? AND ?>strftime('%Y-%m-%dT%H:%M:%fZ','now')" : ""}`,
+    values: [
+      authority.permitId,
+      authority.permitRevision,
+      ...(timed ? [expiry, new Date(context.now()).toISOString(), expiry] : []),
+    ],
+  };
+}
+
 export function githubAppIssuerGuard(
   context: WorkspaceService,
   authority: GitHubAppOperatorAuthority,
 ) {
+  const permit = permitGuard(context, authority);
   return {
     sql: `EXISTS(SELECT 1 FROM members WHERE workspace_id=? AND subject=? AND role='owner' AND revision=?)
-      AND ?>? AND ?>strftime('%Y-%m-%dT%H:%M:%fZ','now')
-      AND NOT EXISTS(SELECT 1 FROM github_app_setup_revocations WHERE permit_id=? AND permit_revision=?)`,
+      AND ${permit.sql}`,
     values: [
       authority.workspaceId,
       authority.subject,
       authority.memberRevision,
-      authority.expiresAt,
-      new Date(context.now()).toISOString(),
-      authority.expiresAt,
-      authority.permitId,
-      authority.permitRevision,
+      ...permit.values,
     ],
   };
 }
@@ -181,24 +217,19 @@ export function githubAppOperatorGuard(
     CAPABILITY.ADMIN,
     authority.memberRevision,
   );
-  const now = new Date(context.now()).toISOString();
+  const permit = permitGuard(context, authority);
   const identityExpiry =
     context.principal.expiresAt === undefined
       ? null
       : new Date(context.principal.expiresAt).toISOString();
   return {
-    sql: `${member.sql} AND ? > ? AND ? > strftime('%Y-%m-%dT%H:%M:%fZ','now')
-      AND (? IS NULL OR ? > strftime('%Y-%m-%dT%H:%M:%fZ','now'))
-      AND NOT EXISTS(SELECT 1 FROM github_app_setup_revocations WHERE permit_id=? AND permit_revision=?)`,
+    sql: `${member.sql} AND ${permit.sql}
+      AND (? IS NULL OR ? > strftime('%Y-%m-%dT%H:%M:%fZ','now'))`,
     values: [
       ...member.values,
-      authority.expiresAt,
-      now,
-      authority.expiresAt,
+      ...permit.values,
       identityExpiry,
       identityExpiry,
-      authority.permitId,
-      authority.permitRevision,
     ],
   };
 }

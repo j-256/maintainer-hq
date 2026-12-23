@@ -250,7 +250,16 @@ describe("guided GitHub App manifest registration", () => {
     expect(exchanges()).toBe(0);
   });
 
-  it("does not convert an expired attempt", async () => {
+  it("limits a permanent administrator's attempt to the signed-in session", async () => {
+    fixture.designateAdmin();
+    const expiresAt = fixture.clock.now + 60_000;
+    const operator = fixture.as({ ...githubAppTestPrincipal(), expiresAt });
+    const attempt = await operator.githubAppManifestStart(startInput);
+    expect(Date.parse(attempt.expiresAt)).toBe(expiresAt);
+  });
+
+  it.each(["timed", "permanent"])("expires manifest attempts with a %s permit", async (mode) => {
+    if (mode === "permanent") fixture.designateAdmin();
     const { callback, attempt } = await prepare();
     const exchanges = provider();
     fixture.clock.now += 10 * 60 * 1000 + 1;

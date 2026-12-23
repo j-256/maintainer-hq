@@ -236,8 +236,8 @@ export function GitHubAlertApp({
               </p>
               <p>
                 HQ could not verify a deployment setup permit for your account
-                in this workspace. Even workspace owners need a separate,
-                unexpired permit to manage GitHub Apps.
+                in this workspace. Even workspace owners need a separate
+                permit to manage GitHub Apps. It can be temporary or permanent.
               </p>
               <p>
                 Ask your deployment operator to enable setup for your account
