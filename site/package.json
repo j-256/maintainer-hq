@@ -26,12 +26,10 @@
   },
   "overrides": {
     "postcss-nested": {
-      "postcss-selector-parser@6.1.2": "7.1.6"
+      "postcss-selector-parser@6.1.2": "7.2.1"
     },
     "svgo": {
-      "css-what@7.0.0": "8.1.0"
-    },
-    "css-select": {
+      "css-select@6.0.0": "7.0.0",
       "css-what@7.0.0": "8.1.0"
     }
   }
