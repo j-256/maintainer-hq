@@ -514,7 +514,7 @@ function Connection({
               </optgroup>
             ) : null}
             <optgroup label="Set up new access">
-              <option value="app">Install a read-only GitHub App</option>
+              <option value="app">Use an existing GitHub App or register one</option>
             </optgroup>
           </select>
         </label>
@@ -700,7 +700,9 @@ function Connection({
         )
       ) : null}
       <p className="account-note">
-        Need a setup operator or an existing grant?{" "}
+        {selected === "app" && installing && !grant
+          ? "App missing? Under Manage deployment Apps, choose Import existing App."
+          : "Need a setup operator or an existing grant?"}{" "}
         <Link className="quiet-link" to={auth}>
           Manage GitHub access
         </Link>
