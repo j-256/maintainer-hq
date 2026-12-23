@@ -142,7 +142,14 @@ function parse<T>(schema: z.ZodType<T>, value: unknown): T {
   const result = schema.safeParse(value);
   return result.success ? result.data : invalidResponse();
 }
-export async function readGitHubAppResponse(response: Response) {
+type ResponseKind = "standard" | "repository_page";
+export async function readGitHubAppResponse(
+  response: Response,
+  kind: ResponseKind = "standard",
+) {
+  const limit = kind === "repository_page"
+    ? LIMITS.REPOSITORY_PAGE_BYTES
+    : LIMITS.RESPONSE_BYTES;
   if (!response.body) invalidResponse();
   const reader = response.body.getReader();
   const chunks: Uint8Array[] = [];
@@ -152,7 +159,7 @@ export async function readGitHubAppResponse(response: Response) {
       const { value, done } = await reader.read();
       if (done) break;
       size += value.byteLength;
-      if (size > LIMITS.RESPONSE_BYTES) {
+      if (size > limit) {
         await reader.cancel();
         invalidResponse();
       }
@@ -210,6 +217,7 @@ export class GitHubAppClient {
     path: string,
     body?: unknown,
     installationToken?: string,
+    responseKind: ResponseKind = "standard",
   ) {
     const remaining = Math.min(
       LIMITS.REQUEST_TIMEOUT_MS,
@@ -294,7 +302,7 @@ export class GitHubAppClient {
           "GitHub App verification is unavailable. Preserve the review before retrying.",
         );
       }
-      return await readGitHubAppResponse(response);
+      return await readGitHubAppResponse(response, responseKind);
     } catch (error) {
       const reported = error instanceof DomainError ? error : new GitHubAppProviderError(
         "github_app_unavailable",
@@ -384,10 +392,12 @@ export class GitHubAppClient {
     const { installationId, repositoryIds, permissions } = scope.data;
     const response = parse(
       tokenResponseSchema,
-      await this.request(`/app/installations/${installationId}/access_tokens`, {
-        repository_ids: repositoryIds,
-        permissions,
-      }),
+      await this.request(
+        `/app/installations/${installationId}/access_tokens`,
+        { repository_ids: repositoryIds, permissions },
+        undefined,
+        repositoryIds.length > 1 ? "repository_page" : "standard",
+      ),
     );
     const returnedIds = response.repositories.map(
       (repository) => repository.id,
@@ -442,9 +452,12 @@ export class GitHubAppClient {
       );
     const credential = parse(
       tokenResponseSchema.omit({ repositories: true }),
-      await this.request(`/app/installations/${installationId}/access_tokens`, {
-        permissions: { metadata: "read" },
-      }),
+      await this.request(
+        `/app/installations/${installationId}/access_tokens`,
+        { permissions: { metadata: "read" } },
+        undefined,
+        "repository_page",
+      ),
     );
     if (
       Object.entries(credential.permissions).some(
@@ -465,6 +478,7 @@ export class GitHubAppClient {
         `/installation/repositories?per_page=${LIMITS.PAGE_SIZE}&page=${page}`,
         undefined,
         credential.token,
+        "repository_page",
       ),
     );
     const items = response.repositories.map(normalizeRepository);
