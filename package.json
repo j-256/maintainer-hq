@@ -66,7 +66,7 @@
   },
   "devDependencies": {
     "@axe-core/playwright": "4.14.1",
-    "@cloudflare/vite-plugin": "2.2.0",
+    "@cloudflare/vite-plugin": "2.2.2",
     "@cloudflare/vitest-pool-workers": "0.23.0",
     "@cloudflare/workers-types": "5.20261217.1",
     "@playwright/test": "1.65.1",
@@ -82,7 +82,7 @@
     "typescript": "7.0.2",
     "vite": "8.3.8",
     "vitest": "4.1.12",
-    "wrangler": "4.176.0"
+    "wrangler": "4.176.2"
   },
   "overrides": {
     "miniflare": {
