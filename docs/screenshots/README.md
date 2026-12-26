@@ -16,8 +16,10 @@ Run `npm run test:cover` after installing Chromium to verify successful capture 
 
 CI regenerates the cover and uploads it for review. On `main`, a changed image opens an auto-merge PR. The publisher checks the bot author, source revision, branch, and image-only diff before starting the normal PR workflows. Auto-merge waits for the required checks.
 
+On pushes, CI compares the full push with its previous tip and refreshes the cover only when the rendering inputs listed in the workflow change. If the previous tip is unavailable, CI renders conservatively. Use a manual run on `main` to refresh after a dependency change. Scheduled runs skip the cover.
+
 Manually dispatched workflows cannot satisfy those checks. PR builds do not publish cover updates. A superseded build leaves publication to the newer source commit.
 
-In repository settings, enable **Allow auto-merge** and **Allow GitHub Actions to create and approve pull requests**. The workflow only creates pull requests; it does not approve reviews or bypass branch protection. Its write permissions are confined to the publication job. Scheduled and manual workflow runs can refresh the image without an application change.
+In repository settings, enable **Allow auto-merge** and **Allow GitHub Actions to create and approve pull requests**. The workflow only creates pull requests; it does not approve reviews or bypass branch protection. Its write permissions are confined to the publication job.
 
 The project cover is rendered at 4x pixel density while preserving its logical viewport, so enlarged previews retain more detail. Higher density does not increase the displayed text size; use zoom to inspect small labels.
