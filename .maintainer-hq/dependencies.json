@@ -30,8 +30,8 @@
           "vulnerable": ">=7.18.0 <7.30.1",
           "reason": "The installed Workers test adapter pins Miniflare 5.20260815.0-alpha, which requests Undici 7.29.0. Retain the verified Undici 7.30.1 resolution to mitigate response content-encoding failures and WebSocket decompression until every installed Miniflare adopts a patched request.",
           "owner": "HQ maintainers",
-          "reviewedAt": "2026-11-25T21:32:12.000Z",
-          "reviewBy": "2026-12-25T21:32:12.000Z",
+          "reviewedAt": "2026-12-26T11:10:12.989Z",
+          "reviewBy": "2027-01-25T11:10:12.989Z",
           "removeWhen": "Remove the override after every installed Miniflare release stops requesting Undici 7.29.0, and the regenerated lockfile contains no Undici version affected by the response-handling advisories."
         },
         {
@@ -45,8 +45,8 @@
           "vulnerable": "<4.6.6",
           "reason": "The installed Workers test adapter 0.23.0 requests Zod 4.4.3. Retain the verified Zod 4.6.7 resolution to prevent unbounded validation issue accumulation for constrained collections until the test toolchain adopts a patched request.",
           "owner": "HQ maintainers",
-          "reviewedAt": "2026-11-25T21:32:12.000Z",
-          "reviewBy": "2026-12-25T21:32:12.000Z",
+          "reviewedAt": "2026-12-26T11:10:12.989Z",
+          "reviewBy": "2027-01-25T11:10:12.989Z",
           "removeWhen": "Remove the override after the installed Workers test adapter stops requesting Zod 4.4.3, and the regenerated lockfile contains no Zod version affected by this advisory."
         },
         {
