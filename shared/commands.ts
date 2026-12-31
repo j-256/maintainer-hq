@@ -997,7 +997,7 @@ export const commands = {
   },
   hooks_audit: {
     schema: hookAuditInput, method: "hooksAudit", readOnly: true,
-    title: "Audit enrolled repositories for missing, disabled, mismatched, and orphaned GitHub hooks. Continue with nextCursor as after",
+    title: "Audit enrolled GitHub hooks for gaps, orphans, and mismatches. Separate scope exclusions and unavailable names from access failures. Continue with nextCursor as after",
   },
   hooks_reconciliation_plan: {
     schema: hookReconciliationPlanInput, method: "hooksReconciliationPlan", readOnly: false,

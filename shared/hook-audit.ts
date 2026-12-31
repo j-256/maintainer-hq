@@ -62,12 +62,18 @@ export type AuditRepository = {
   id: string; fullName: string; revision: number; lifecycle: "active" | "archived";
   expectation: Expectations["hooks"]; linked: string[];
 };
-export type AuditFailure = "denied" | "limited" | "unavailable" | "unsupported" | "rate_limited";
+export const auditExclusion = z.enum(["outside_scope", "repository_unavailable"]);
+export type AuditExclusion = z.infer<typeof auditExclusion>;
+export function isAuditExclusion(value: string | null): value is AuditExclusion {
+  return auditExclusion.options.some(reason => reason === value);
+}
+export type AuditFailure = AuditExclusion | "denied" | "limited" | "unavailable" | "unsupported" | "rate_limited";
 export const FINDING_LABELS = {
   orphan: "Orphaned hook", invalid: "Invalid receiver", retired: "Retired route", alias: "Alias in use",
   disabled: "Disabled", mismatch: "Configuration mismatch", duplicate: "Duplicate", unlinked: "Missing HQ link",
   missing_route: "Missing route", missing_hook: "Missing GitHub hook", partial: "Partial coverage",
   missing: "No hooks", covered: "Covered", subset: "Selected profiles", denied: "Access denied",
+  outside_scope: "Outside scope", repository_unavailable: "Repo unavailable",
   limited: "Incomplete", unavailable: "Unavailable", unsupported: "Provider update needed", rate_limited: "Rate limited",
 };
 export type Finding = keyof typeof FINDING_LABELS;

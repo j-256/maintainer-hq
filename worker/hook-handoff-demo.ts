@@ -53,6 +53,10 @@ const fetcher = { fetch: async (_url: string, init: RequestInit) => {
   switch (body.command) {
     case "github_repository_audit": {
       const repository = input.repository;
+      if (repository === "other/outside" || repository === "example/renamed") {
+        const reason = repository === "other/outside" ? "outside_scope" : "repository_unavailable";
+        return Response.json({ error: { code: "denied", reason } }, { status: 403 });
+      }
       if (repository === "example/denied") return Response.json({ error: { code: "denied" } }, { status: 403 });
       if (!repositoryIds.has(repository)) repositoryIds.set(repository, repositoryIds.size + 1);
       const items = installed.filter(item => item.repository === repository).map(item => ({

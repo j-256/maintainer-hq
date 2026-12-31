@@ -5,14 +5,14 @@ import { FLEET_REVIEW_PARAM } from "../shared/fleet-discovery";
 import { ResourceRepositoriesEditor } from "./resource-repositories";
 import { ChevronDown, ScanSearch, TriangleAlert } from "lucide-react";
 import { CAPABILITY, LIMITS, type Snapshot } from "../shared/domain";
-import { assessHooks, FINDING_LABELS, PROFILE_EVENTS, PROFILE_LABELS, profileName, type AuditPage, type AuditRow, type HookProfile } from "../shared/hook-audit";
+import { assessHooks, FINDING_LABELS, isAuditExclusion, type AuditFailure, type Finding, PROFILE_EVENTS, PROFILE_LABELS, profileName, type AuditPage, type AuditRow, type HookProfile } from "../shared/hook-audit";
 import { HANDOFF_PROFILES } from "../shared/hook-handoff";
 import { HOOK_SETUP_DESTINATIONS, type HookSetupConfiguration, type HookSetupReview } from "../shared/hook-setup";
 import type { HookConnection } from "../shared/hooks";
 import { Button } from "./components/ui/button";
 import { Checkbox } from "./components/ui/checkbox";
 import { Input } from "./components/ui/input";
-import { StatusBadge } from "./components/ui/status";
+import { StatusBadge, type StatusTone } from "./components/ui/status";
 import { command } from "./lib/api";
 import { HookError, HookTime, HOOK_REQUEST_TIMEOUT_MS } from "./hook-components";
 import { HookDestinations } from "./hook-policy-editor";
@@ -25,11 +25,27 @@ type Props = {
   open: (fields: Record<string, string | null>, trigger?: HTMLElement) => void;
 };
 type Selection = Props & { row: AuditRow };
-const categories = ["All", "Missing hooks", "Orphans", "Unverified", "Needs review", "Covered"] as const;
+const categories = ["All", "Missing hooks", "Orphans", "Needs review", "Covered", "Unverified", "Outside scope", "Repo unavailable"] as const;
+const accessHelp: Record<AuditFailure, string> = {
+  outside_scope: "This connection excludes the repository. To check its hooks, choose a Hookrelay connection that includes it.",
+  repository_unavailable: "GitHub couldn't find this repository for the installed App. Check for a rename, transfer, or change in access.",
+  denied: "Check the Hookrelay GitHub App's repository selection and webhook permissions.",
+  unsupported: "Update the Hookrelay management service to support receiver audits.",
+  rate_limited: "Wait for GitHub's request limit to reset before scanning again.",
+  limited: "The scan reached a limit. Check the remaining hooks in GitHub.",
+  unavailable: "Coverage is unverified. Check provider access and try again.",
+};
+function findingTone(finding: Finding): StatusTone {
+  if (isAuditExclusion(finding) || finding === "subset") return "info";
+  if (finding === "covered") return "success";
+  return finding === "orphan" ? "danger" : "warning";
+}
 type Category = (typeof categories)[number];
 function inCategory(row: AuditRow, category: Category) {
   if (category === "All") return true;
-  if (category === "Unverified") return !!row.failure;
+  if (category === "Outside scope") return row.failure === "outside_scope";
+  if (category === "Repo unavailable") return row.failure === "repository_unavailable";
+  if (category === "Unverified") return !!row.failure && !isAuditExclusion(row.failure);
   if (category === "Orphans") return row.findings.includes("orphan");
   const missing = row.findings.some(value => value === "missing" || value === "missing_hook" || value === "partial");
   if (category === "Missing hooks") return missing;
@@ -117,10 +133,7 @@ function Findings(props: Selection) {
   const settings = "https://github.com/" + row.fullName + "/settings/hooks";
   const unmatched = row.linked.filter(name => !report?.routes.some(route => route.name === name));
   return <div className="audit-details">
-    {row.failure ? <p>{row.failure === "denied" ? "Check the Hookrelay GitHub App's repository selection and webhook permissions." :
-      row.failure === "unsupported" ? "Update the Hookrelay management service to support receiver audits." :
-      row.failure === "rate_limited" ? "Wait for GitHub's request limit to reset before scanning again." :
-      "Coverage is unverified. Check provider access and limits before retrying."}</p> : null}
+    {row.failure ? <p>{accessHelp[row.failure]}</p> : null}
     {report ? <>
       <p className="hook-muted">GitHub repository #{report.repositoryId} &middot; Checked <HookTime value={report.observedAt} /></p>
       {report.items.filter(item => !item.resourceId).map(item =>
@@ -168,7 +181,9 @@ function Findings(props: Selection) {
     {link ? <ResourceRepositoriesEditor snapshot={snapshot} suggestedRepositoryId={row.id}
       reference={{ workspaceId: snapshot.workspace.id, kind: "hook", connectionId: props.connection.id, resourceKey: link }}
       returnFocus={trigger.current} onClose={() => setLink(null)} onSaved={() => setLink(null)} /> : null}
-    <a href={settings} target="_blank" rel="noreferrer">GitHub webhook settings</a>
+    {row.failure === "repository_unavailable"
+      ? <a href={"https://github.com/" + row.fullName} target="_blank" rel="noreferrer">Check repository on GitHub</a>
+      : <a href={settings} target="_blank" rel="noreferrer">GitHub webhook settings</a>}
   </div>;
 }
 
@@ -208,6 +223,7 @@ export function HookAudit(props: Props) {
   const rows = pages.flatMap(page => page.items).map(row => compare ? assessHooks(row, row.report, row.failure, [...HANDOFF_PROFILES]) : row);
   const matches = rows.filter(row => inCategory(row, filter) &&
     row.fullName.toLowerCase().includes(search.trim().toLowerCase())).sort((a,b) => a.fullName.localeCompare(b.fullName));
+  const denied = matches.filter(row => row.failure === "denied").length;
   const required = snapshot.repositories.filter(repo => repo.expectations.hooks === "required").length;
   const checked = rows.flatMap(row => row.report ? [row.report.observedAt] : []).sort().at(-1);
   const count = (value: Category) => rows.filter(row => inCategory(row, value)).length;
@@ -244,15 +260,17 @@ export function HookAudit(props: Props) {
         {throttled ? " GitHub rate limit reached." : null}
       </p>
       {query.error ? <HookError error={query.error} /> : null}
-      {rows.some(row => row.failure === "denied") ? <p className="audit-note">
+      {filter === "All" && denied > 0 ? <p className="audit-note">
         <TriangleAlert aria-hidden="true" size={16} />
-        Hookrelay could not access some repositories. Select Unverified to see which ones.
+        <span>Hookrelay was denied access to {denied} {denied === 1 ? "repository" : "repositories"}.{" "}
+          <button type="button" onClick={() => setFilter("Unverified")}>Show unverified repositories</button>
+        </span>
       </p> : null}
       {matches.map(row => <details className="audit-row" key={row.id}>
         <summary>
           <span><strong>{row.fullName}</strong><small>{row.lifecycle === "archived" ? "Archived \u00b7 " : ""}{row.expectation === "required" ? "Hooks required" : row.expectation === "unmanaged" ? "No requirement" : "Hooks optional"} &middot; {row.linked.length} linked {row.linked.length === 1 ? "subscription" : "subscriptions"}</small></span>
-          <span className="audit-profiles">{HANDOFF_PROFILES.filter(p => row.installed.includes(p)).map(p => PROFILE_LABELS[p]).join(" \u00b7 ") || (row.failure ? "Unknown" : "No active profiles")}</span>
-          <span className="audit-badges">{row.findings.map(f => <StatusBadge key={f} tone={f === "covered" ? "success" : f === "subset" ? "info" : f === "orphan" ? "danger" : "warning"}>{f === "subset" ? row.installed.length + " of " + HANDOFF_PROFILES.length + " profiles" : FINDING_LABELS[f]}</StatusBadge>)}</span>
+          <span className="audit-profiles">{HANDOFF_PROFILES.filter(p => row.installed.includes(p)).map(p => PROFILE_LABELS[p]).join(" \u00b7 ") || (isAuditExclusion(row.failure) ? "Not checked" : row.failure ? "Unknown" : "No active profiles")}</span>
+          <span className="audit-badges">{row.findings.map(f => <StatusBadge key={f} tone={findingTone(f)}>{f === "subset" ? row.installed.length + " of " + HANDOFF_PROFILES.length + " profiles" : FINDING_LABELS[f]}</StatusBadge>)}</span>
           <ChevronDown aria-hidden="true" size={16} />
         </summary>
         <Findings key={JSON.stringify([row.revision, row.report?.nodeId, row.report?.repositoryId,

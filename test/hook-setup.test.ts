@@ -15,6 +15,7 @@ const time = (offset = 0) => new Date(Date.now() + offset).toISOString();
 let runtime: Env;
 let calls: number;
 let inventoryReads: number;
+let auditDenial: { reason: string; status: number } | undefined;
 let inventoryFault: "name" | "page" | "private" | "denied" | "rate_limited" | null;
 let duringInventory: (() => Promise<void>) | null;
 let lost: boolean;
@@ -37,6 +38,7 @@ const input = {
 beforeAll(() => applyD1Migrations(db, bindings.TEST_MIGRATIONS));
 beforeEach(async () => {
   calls = 0;
+  auditDenial = undefined;
   inventoryReads = 0; inventoryFault = null; duringInventory = null;
   lost = false;
   receipts = new Map();
@@ -71,6 +73,9 @@ beforeEach(async () => {
       let result: unknown;
       if (command === "github_repository_audit") {
         inventoryReads++;
+        if (auditDenial)
+          return Response.json({ error: { code: "denied", reason: auditDenial.reason, message: "private-provider-message-canary" } },
+            { status: auditDenial.status });
         if (inventoryFault === "denied" || inventoryFault === "rate_limited")
           return Response.json({ error: { code: inventoryFault, message: "private-provider-message-canary" } },
             { status: inventoryFault === "denied" ? 403 : 429 });
@@ -425,6 +430,18 @@ it.each(["private", "name", "denied", "rate_limited", "page"] as const)("never r
   expect(result.items[0]?.findings).not.toContain("missing");
   expect(result.items[0]?.absent).toEqual([]);
   expect(JSON.stringify(result)).not.toMatch(/private-provider|private.invalid/);
+});
+it.each([
+  ["outside_scope", 403, "outside_scope"],
+  ["repository_unavailable", 403, "repository_unavailable"],
+  ["private-provider-unknown", 403, "denied"],
+  ["outside_scope", 503, "denied"],
+])("only classifies verified audit denial reasons (%s, %i)", async (reason, status, expected) => {
+  auditDenial = { reason, status };
+  const result = await as("viewer").hooksAudit({ ...scan, profiles: ["stars"] });
+  expect(result.items[0]).toMatchObject({ failure: expected, findings: [expected], report: null, installed: [], absent: [] });
+  expect(JSON.stringify(result)).not.toContain("private-provider");
+  expect(calls).toBe(0);
 });
 it("guards the workspace and rejects a repository change during the audit", async () => {
   await expect(as("other").hooksAudit(scan)).rejects.toMatchObject({ code: "not_found" });

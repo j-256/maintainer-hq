@@ -30,9 +30,12 @@ test("coverage shows incomplete and orphaned repositories without enabling unsaf
   expect(pages).toEqual([null, "alpha"]);
   await expect(coverage.getByText("No hooks", { exact: true })).toHaveCount(1);
   await expect(coverage.getByText("Access denied", { exact: true })).toBeVisible();
-  await coverage.getByRole("button", { name: "Unverified 2" }).click();
+  await expect(coverage.getByText(/denied access to 1 repository/)).toBeVisible();
+  await coverage.getByRole("button", { name: "Show unverified repositories" }).click();
+  await expect(coverage.getByRole("button", { name: "Unverified 2" })).toHaveAttribute("aria-pressed", "true");
   await expect(coverage.getByText("owner/lost")).toBeVisible();
   await coverage.getByRole("button", { name: "Orphans 1" }).click();
+  await expect(coverage.locator(".audit-note")).toHaveCount(0);
   const row = coverage.locator("summary");
   await row.focus();
   await page.keyboard.press("Enter");
@@ -45,6 +48,38 @@ test("coverage shows incomplete and orphaned repositories without enabling unsaf
   await coverage.getByRole("textbox").fill("alpha");
   await coverage.locator("summary").click();
   await expect(coverage.getByRole("button", { name: "Add Alerts" })).toBeEnabled();
+});
+
+test("reports scope and name exclusions without an access warning or setup actions", async ({ page }) => {
+  await mockHooks(page);
+  const repo: AuditRepository = { id: "excluded", fullName: "other/repo", linked: [], revision: 1, lifecycle: "active", expectation: "required" };
+  await page.route("**/api/commands/hooks_audit", route => route.fulfill({ json: {
+    connectionRevision: HOOK_CONNECTION.revision, nextCursor: null, items: [
+      assessHooks(repo, null, "outside_scope"),
+      assessHooks({ ...repo, id: "old", fullName: "owner/old", lifecycle: "archived" }, null, "repository_unavailable"),
+    ],
+  } }));
+  await page.goto("/hooks?workspace=development&view=coverage");
+  const coverage = page.getByRole("region", { name: "Hook coverage" });
+  await coverage.getByRole("button", { name: "Scan repositories" }).click();
+  await expect(coverage.getByRole("status")).toContainText("Scan complete");
+  await expect(coverage.locator(".audit-note, [data-tone=warning]")).toHaveCount(0);
+  await coverage.getByRole("checkbox", { name: /Flag missing/ }).check();
+  for (const label of ["Missing hooks", "Unverified", "Covered"]) {
+    await expect(coverage.getByRole("button", { name: label + " 0" })).toBeVisible();
+  }
+  for (const [label, name, hint] of [
+    ["Outside scope", "other/repo", "This connection excludes"],
+    ["Repo unavailable", "owner/old", "Check for a rename"],
+  ] as const) {
+    await coverage.getByRole("button", { name: label + " 1" }).click();
+    await expect(coverage.locator("summary")).toContainText(name);
+    await coverage.locator("summary").press("Enter");
+    await expect(coverage.getByText(hint)).toBeVisible();
+    await expect(coverage.getByRole("button", { name: /^(Add|Reinstall) / })).toHaveCount(0);
+  }
+  await expect(coverage.getByRole("link", { name: "Check repository on GitHub" })).toHaveAttribute("href", "https://github.com/owner/old");
+  expect((await new AxeBuilder({ page }).include(".audit").analyze()).violations).toEqual([]);
 });
 
 test("returns from profile review to the same choices as coverage refreshes", async ({ page }) => {
