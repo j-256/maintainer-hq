@@ -55,13 +55,13 @@
           "parent": "miniflare",
           "package": "ws",
           "requested": "8.21.0",
-          "replacement": "8.23.1",
+          "replacement": "8.23.4",
           "advisory": "GHSA-37g9-w4hg-h9qr",
           "vulnerable": ">=8.0.0 <8.23.0",
           "reason": "miniflare requests ws 8.21.0, which is affected by unbounded automatic pong responses.",
           "owner": "HQ maintainers",
-          "reviewedAt": "2026-12-02T02:03:39.000Z",
-          "reviewBy": "2027-01-01T02:03:39.000Z",
+          "reviewedAt": "2026-12-31T17:20:51.924Z",
+          "reviewBy": "2027-01-30T17:20:51.924Z",
           "removeWhen": "Remove when every installed miniflare uses a patched ws request and the regenerated lockfile resolves only unaffected ws versions."
         },
         {
@@ -78,6 +78,36 @@
           "reviewedAt": "2026-12-02T02:03:39.000Z",
           "reviewBy": "2027-01-01T02:03:39.000Z",
           "removeWhen": "Remove when every installed @cloudflare/vite-plugin uses a patched ws request and the regenerated lockfile resolves only unaffected ws versions."
+        },
+        {
+          "id": "miniflare-ws-frames",
+          "lifecycle": "active",
+          "parent": "miniflare",
+          "package": "ws",
+          "requested": "8.23.1",
+          "replacement": "8.23.4",
+          "advisory": "GHSA-25qv-j4h4-x525",
+          "vulnerable": ">=8.0.0 <8.23.4",
+          "reason": "miniflare requests ws 8.23.1, which can block the event loop when parsing WebSocket frames.",
+          "owner": "HQ maintainers",
+          "reviewedAt": "2026-12-31T17:20:51.924Z",
+          "reviewBy": "2027-01-30T17:20:51.924Z",
+          "removeWhen": "Remove when every installed miniflare requests a patched ws version and the regenerated lockfile resolves only unaffected ws versions."
+        },
+        {
+          "id": "vite-plugin-ws-frames",
+          "lifecycle": "active",
+          "parent": "@cloudflare/vite-plugin",
+          "package": "ws",
+          "requested": "8.23.1",
+          "replacement": "8.23.4",
+          "advisory": "GHSA-25qv-j4h4-x525",
+          "vulnerable": ">=8.0.0 <8.23.4",
+          "reason": "@cloudflare/vite-plugin requests ws 8.23.1, which can block the event loop when parsing WebSocket frames.",
+          "owner": "HQ maintainers",
+          "reviewedAt": "2026-12-31T17:20:51.924Z",
+          "reviewBy": "2027-01-30T17:20:51.924Z",
+          "removeWhen": "Remove when every installed @cloudflare/vite-plugin requests a patched ws version and the regenerated lockfile resolves only unaffected ws versions."
         }
       ]
     },
