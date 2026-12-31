@@ -16,10 +16,11 @@ The application's Miniflare override replaces `sharp@0.35.2` with `0.35.5` for p
 | Parent and request | Replacement | Reason |
 | --- | --- | --- |
 | Miniflare, `undici@7.29.0` | `7.30.1` | [Response content-encoding failure](https://github.com/advisories/GHSA-xjj6-f33q-929c) |
-| Miniflare, `ws@8.21.0` | `8.23.1` | [Memory exhaustion from automatic pong responses](https://github.com/advisories/GHSA-37g9-w4hg-h9qr) |
+| Miniflare, `ws@8.21.0` | `8.23.4` | [Memory exhaustion from automatic pong responses](https://github.com/advisories/GHSA-37g9-w4hg-h9qr) |
+| Miniflare and Cloudflare Vite plugin, `ws@8.23.1` | `8.23.4` | [Frame parsing can block the event loop](https://github.com/advisories/GHSA-25qv-j4h4-x525) and [decompression can continue beyond the payload limit](https://github.com/advisories/GHSA-8862-65x6-997w) |
 | Workers test adapter, `zod@4.4.3` | `4.6.7` | [Collection-validation memory exhaustion](https://github.com/advisories/GHSA-mrhx-c7xc-m3w5) |
 
-Cloudflare Vite plugin 1.72.1 requests patched `ws@8.23.1` directly. Its retired override remains in the lifecycle policy to detect regressions.
+The Workers test adapter installs its own copy of Miniflare. Verify both Miniflare requests and the Vite plugin request before retiring any `ws` override.
 
 Keep selectors, lifecycle records and lockfile resolutions aligned. Verify the audit, application tests, portable release build and cover capture when changing the toolchain.
 
