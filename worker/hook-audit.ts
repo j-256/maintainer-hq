@@ -1,4 +1,4 @@
-import { AUDIT_LIMITS, assessHooks, hookAuditInput, type AuditPage, type AuditRepository, type AuditFailure } from "../shared/hook-audit";
+import { AUDIT_LIMITS, assessHooks, hookAuditInput, isAuditExclusion, type AuditPage, type AuditRepository, type AuditFailure } from "../shared/hook-audit";
 import { LIMITS } from "../shared/domain";
 import { authorizeHooks } from "./hook-authority";
 import { HookProviderError, callHookProvider, hookProviderActor } from "./hook-client";
@@ -23,7 +23,7 @@ function failureKind(error: unknown): AuditFailure {
   if (error instanceof DomainError && error.code === "hooks_provider_timeout") return "unavailable";
   if (!(error instanceof HookProviderError)) throw error;
   switch (error.providerCode) {
-    case "github_denied": return "denied";
+    case "github_denied": return error.auditReason ?? "denied";
     case "github_rate_limited": return "rate_limited";
     case "validation": return "unsupported";
     default: return "unavailable";
@@ -63,10 +63,10 @@ export async function auditHooks(context: WorkspaceService, input: unknown): Pro
   await hooks.unchanged(workspaceId, row);
   if (member !== await authorizeHooks(context, workspaceId))
     throw new DomainError("revision_conflict", "Workspace access changed. Scan again.", 409);
-  const failed = items.filter(item => item.failure);
+  const failed = items.flatMap(({ failure }) => failure && !isAuditExclusion(failure) ? [failure] : []);
   if (failed.length) emitDiagnostic({
     event: "hq.hooks.audit", workspaceId, connectionId, correlationId, elapsedMs: context.now() - started,
-    checked: items.length, failed: failed.length, reasons: [...new Set(failed.map(item => item.failure!))],
+    checked: items.length, failed: failed.length, reasons: [...new Set(failed)],
   });
   return { items, connectionRevision: row.revision, correlationId,
     nextCursor: records.length > AUDIT_LIMITS.PAGE ? items.at(-1)!.id : null };

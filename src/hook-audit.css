@@ -13,7 +13,11 @@
   cursor: pointer;
   margin-top: 4px;
 }
+.audit-note button {
+  cursor: pointer;
+}
 .audit a,
+.audit-note button,
 .audit-discover {
   text-decoration: underline;
   text-underline-offset: 3px;

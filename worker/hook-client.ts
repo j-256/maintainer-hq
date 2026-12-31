@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { auditExclusion, type AuditExclusion } from "../shared/hook-audit";
 import { idSchema } from "../shared/domain";
 import {
   HOOK_LIMITS,
@@ -112,7 +113,12 @@ export function hookProviderRejection(status: number, data: unknown, boundary: "
 }
 export class HookProviderError extends DomainError {
   get definiteRejection() { return this.rejectionCode !== null; }
-  constructor(readonly providerCode: string, readonly providerStatus: number | null = null, readonly rejectionCode: keyof typeof HOOK_PROVIDER_REJECTION_STATUS | null = null) {
+  constructor(
+    readonly providerCode: string,
+    readonly providerStatus: number | null = null,
+    readonly rejectionCode: keyof typeof HOOK_PROVIDER_REJECTION_STATUS | null = null,
+    readonly auditReason?: AuditExclusion,
+  ) {
     super(
       "hooks_provider_" + providerCode,
       providerMessages[providerCode as keyof typeof providerMessages] ??
@@ -210,13 +216,16 @@ export async function callHookProvider<K extends HookCommand>(
         );
         if (response.status !== 200) {
           const error = z
-            .object({ error: z.object({ code: z.string().max(80) }) })
+            .object({ error: z.object({ code: z.string().max(80), reason: z.unknown().optional() }) })
             .safeParse(data);
           const rawCode = error.success ? error.data.error.code : "";
           const code = (command === "github_repository_hooks" || command === "github_repository_audit") && Object.hasOwn(githubInventoryErrors, rawCode)
             ? githubInventoryErrors[rawCode as keyof typeof githubInventoryErrors]
             : Object.hasOwn(providerMessages, rawCode) ? rawCode : "unavailable";
-          throw new HookProviderError(code, response.status, response.headers.get("cache-control") === "no-store" ? hookProviderRejection(response.status, data, "management") : null);
+          const reason = command === "github_repository_audit" && response.status === 403 && rawCode === "denied"
+            ? auditExclusion.safeParse(error.data?.error.reason).data : undefined;
+          const rejection = response.headers.get("cache-control") === "no-store" ? hookProviderRejection(response.status, data, "management") : null;
+          throw new HookProviderError(code, response.status, rejection, reason);
         }
         const envelope = z
           .object({
