@@ -49,6 +49,8 @@ export function viteWorker(
       id: database.database_id,
     },
   };
+  if (mode === "development" && process.env.HQ_HANDOFF_DEMO === "true")
+    env.HQ_HANDOFF_DEMO = { type: "text", value: "true" };
   const push = source.durable_objects.bindings.length > 0;
   if (push)
     env.WORKSPACE_EVENTS = {

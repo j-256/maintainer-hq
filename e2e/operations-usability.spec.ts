@@ -31,7 +31,7 @@ for (const viewport of VIEWPORTS) {
     await mockMonitoring(page);
     await page.goto("/monitoring?workspace=development");
     await expect(page.getByRole("heading", { name: MONITOR_TARGET.id, exact: true })).toBeInViewport();
-    const inspect = page.getByRole("button", { name: "Inspect target", exact: true });
+    const inspect = page.getByRole("button", { name: MONITOR_TARGET.id, exact: true });
     await expect(inspect).toBeInViewport({ ratio: 1 });
     await expect(page.getByRole("region", { name: "Scheduler status" })).toContainText("No completed run");
     await expect(page.getByRole("region", { name: "Endpoint Monitor evidence" })).toContainText("50+");

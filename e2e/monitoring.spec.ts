@@ -248,11 +248,11 @@ test("repository link drafts survive conflicts and failed reloads without changi
   );
   state.rejectRead = true;
   await editor
-    .getByRole("button", { name: "Load saved links", exact: true })
+    .getByRole("button", { name: "Discard changes", exact: true })
     .click();
   await page
     .getByRole("alertdialog")
-    .getByRole("button", { name: "Load saved links", exact: true })
+    .getByRole("button", { name: "Discard and reload", exact: true })
     .click();
   await expect(editor.getByRole("alert")).toContainText(
     "Synthetic read failure",

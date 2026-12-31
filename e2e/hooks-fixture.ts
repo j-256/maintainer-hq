@@ -122,7 +122,7 @@ export async function mockHooks(
           error: {
             code: "revision_conflict",
             message:
-              "Association changed. Load saved association; keep your draft.",
+              "Association changed. Your edits are still here.",
           },
         },
       });
@@ -185,7 +185,7 @@ export async function mockHooks(
       case "hooks_connection_save":
         if (state.conflict)
           return fail(
-            "Settings changed. Load saved settings; keep your draft.",
+            "Settings changed. Your edits are still here.",
           );
         state.connections = [
           {
@@ -230,7 +230,7 @@ export async function mockHooks(
       case "hooks_association_save":
         if (state.associationConflict)
           return fail(
-            "Association changed. Load saved association; keep your draft.",
+            "Association changed. Your edits are still here.",
           );
         state.association = {
           ...state.association,

@@ -66,11 +66,12 @@ import {
 } from "./resource-repositories";
 import "./sources.css";
 import "./hooks.css";
+import { HookAudit } from "./hook-audit";
 
 type DeliveryCursor = HookResult<"deliveries">["nextCursor"];
 type Response<T> = { result: T; capabilities: string[] };
 const ALL_STATES = ":all";
-const VIEWS = ["deliveries", "subscriptions", "history"] as const;
+const VIEWS = ["coverage", "deliveries", "subscriptions", "history"] as const;
 
 function HookPagination({
   page,
@@ -107,9 +108,11 @@ function HookPagination({
 }
 function HookSummary({
   data,
+  showHeading,
   onAttention,
 }: {
   data: HookSnapshot;
+  showHeading: boolean;
   onAttention: () => void;
 }) {
   const totals = data.deliveries.totals;
@@ -120,6 +123,7 @@ function HookSummary({
     totals.pending + totals.queued + totals.processing + totals.retrying;
   return (
     <section aria-label="Hookrelay health sample" className="hook-summary">
+      <h2 className={showHeading ? undefined : "sr-only"}>Delivery health</h2>
       <dl className="hook-metrics">
         <div>
           <dt>Needs attention</dt>
@@ -154,13 +158,14 @@ function HookSummary({
       </dl>
       <p className="hook-summary-coverage">
         {data.deliveries.truncated
-          ? "Limited sample: latest " +
-            data.deliveries.sampled +
+          ? "Limited sample of the last " + data.deliveries.sampled +
             " updated deliveries. Older failures may be excluded."
-          : "All " +
-            data.deliveries.sampled +
-            " retained deliveries at this read."}{" "}
-        Read <HookTime value={data.observedAt} />.
+          : data.deliveries.sampled === 0
+            ? "No retained deliveries."
+            : data.deliveries.sampled === 1
+              ? "1 retained delivery."
+              : "All " + data.deliveries.sampled + " retained deliveries."}{" "}
+        Checked <HookTime value={data.observedAt} />.
         {data.deliveries.acknowledgedExhausted
           ? " Acknowledged failures remain in delivery history and are excluded from the attention count."
           : null}
@@ -1165,7 +1170,7 @@ export function HooksView({ snapshot }: { snapshot: Snapshot }) {
                 aria-current={value === view ? "page" : undefined}
                 onClick={() => navigate({ view: value })}
               >
-                {value === "history"
+                {value === "coverage" ? "Coverage" : value === "history"
                   ? "Operations"
                   : value === "deliveries"
                     ? "Deliveries"
@@ -1183,6 +1188,7 @@ export function HooksView({ snapshot }: { snapshot: Snapshot }) {
                   </p>
                 ) : summary.data ? (
                   <HookSummary
+                    showHeading={view === "coverage"}
                     data={summary.data.result}
                     onAttention={() =>
                       navigate({
@@ -1193,7 +1199,17 @@ export function HooksView({ snapshot }: { snapshot: Snapshot }) {
                     }
                   />
                 ) : null}
-                {view === "deliveries" ? (
+                {view === "coverage" ? (
+                  <HookAudit key={[workspaceId, snapshot.principal.subject, snapshot.capabilities.join(","), selected.id, selected.revision].join("/")}
+                    connection={selected}
+                    snapshot={snapshot}
+                    open={(fields, trigger) => {
+                      if (trigger) focus.current = trigger;
+                      else rememberFocus();
+                      navigate(fields);
+                    }}
+                  />
+                ) : view === "deliveries" ? (
                   <Deliveries
                     key={JSON.stringify([
                       selected.id,
@@ -1368,6 +1384,8 @@ export function HooksView({ snapshot }: { snapshot: Snapshot }) {
         <HookSetupReviewDialog
           snapshot={snapshot}
           planId={setupReviewId}
+          returnFocus={focus.current}
+          onCoverage={id => navigate({ view: "coverage", connection: id, setupReview: null })}
           onClose={() => navigate({ setupReview: null })}
         />
       ) : null}

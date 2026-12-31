@@ -502,7 +502,7 @@ export async function mockMonitoring(
         case "resource_repositories_save": {
           if (state.linkConflict)
             return fail(
-              "Repository links changed. Load saved links; keep your draft.",
+              "Repository links changed. Your edits are still here.",
             );
           const value = links(
             input.kind as "monitor" | "hook",

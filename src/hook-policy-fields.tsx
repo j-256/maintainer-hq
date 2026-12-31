@@ -27,8 +27,9 @@ export function HookFilterFields({
   return (
     <div className="hook-policy-filter-fields">
       <p className="hook-muted" id={id + "-hint"}>
-        Leave fields empty to allow all events. Separate event types with
-        commas: github.push, github.* or *. Exclusions take precedence.
+        Leave filters empty to allow all events. Separate event types with
+        commas. Use github.push for one type or github.* for all GitHub events.
+        Exclusions take priority.
       </p>
       <div className="hook-policy-columns">
         {(["includeEvents", "excludeEvents"] as const).map((field) => (

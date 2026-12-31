@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { Link, useNavigate, useSearchParams } from "react-router-dom";
 import { ArrowLeft, RefreshCw, Webhook } from "lucide-react";
+import { PROFILE_LABELS } from "../shared/hook-audit";
 import { CAPABILITY, type Repository, type Snapshot } from "../shared/domain";
 import type {
   HookConfigurationAvailability,
@@ -38,7 +39,7 @@ import {
   SelectValue,
 } from "./components/ui/select";
 import { HookGitHubInventory } from "./hook-github-inventory";
-import { HookError, HookTime } from "./hook-components";
+import { HookError, HookTime, restoreHookFocus } from "./hook-components";
 import { HookDestinations, HookPolicyEditor } from "./hook-policy-editor";
 import { HookPolicyReviewDialog } from "./hook-policy-review";
 import { DiscardDialog, useCloseGuard } from "./source-editor";
@@ -123,10 +124,14 @@ function HookVerification({
 export function HookSetupReviewDialog({
   snapshot,
   planId,
+  onCoverage,
+  returnFocus,
   onClose,
 }: {
   snapshot: Snapshot;
   planId: string;
+  onCoverage: (connectionId: string) => void;
+  returnFocus: HTMLElement | null;
   onClose: () => void;
 }) {
   const navigate = useNavigate();
@@ -147,11 +152,21 @@ export function HookSetupReviewDialog({
         if (!open && !busy) onClose();
       }}
     >
-      <DialogContent className="hook-resolution" showCloseButton={!busy}>
+      <DialogContent
+        className="hook-resolution"
+        showCloseButton={!busy}
+        onCloseAutoFocus={event => {
+          if (!query.data?.audit) return;
+          event.preventDefault();
+          restoreHookFocus(returnFocus);
+        }}
+      >
         <DialogHeader>
           <DialogTitle>Hook setup</DialogTitle>
           <DialogDescription>
-            Saved review and recoverable operation progress.
+            {query.data?.audit
+              ? PROFILE_LABELS[query.data.audit.profile] + " for " + query.data.repositoryName
+              : "Saved review and recoverable operation progress."}
           </DialogDescription>
         </DialogHeader>
         <div className="hook-resolution-scroll">
@@ -161,6 +176,7 @@ export function HookSetupReviewDialog({
             onBusy={setBusy}
             navigate={(fields) => {
               if (!query.data) return;
+              if (query.data.audit) return onCoverage(query.data.connectionId);
               const url = new URL(
                 expectationHref(
                   snapshot.workspace.id,
@@ -176,9 +192,11 @@ export function HookSetupReviewDialog({
             }}
           />
         </div>
-        <Button variant="outline" disabled={busy} onClick={onClose}>
-          Done
-        </Button>
+        {!query.data?.audit || query.data.operation ? (
+          <Button variant="outline" disabled={busy} onClick={onClose}>
+            Done
+          </Button>
+        ) : null}
       </DialogContent>
     </Dialog>
   );
@@ -249,7 +267,7 @@ function SetupReview({
     setError(null);
     try {
       const next = await command<HookSetupReview>(
-        reconcile ? "hooks_setup_reconcile" : "hooks_setup_apply",
+        reconcile ? "hooks_setup_reconcile" : data.audit ? "hooks_reconciliation_apply" : "hooks_setup_apply",
         {
           workspaceId,
           planId,
@@ -309,16 +327,19 @@ function SetupReview({
               navigate({ setupReview: null, setup: "create", resume: null })
             }
           >
-            Back to setup
+            {data.audit ? "Back to coverage" : "Back to setup"}
           </Button>
         </>
       ) : null}
       {receipt && data ? (
         <>
+          {data.audit && !data.operation ? (
+            <p>Hookrelay will check the repository and its webhooks again before installing.</p>
+          ) : null}
           <dl className="hook-setup-summary">
             <div>
               <dt>Repository</dt>
-              <dd>{data.repositoryName}</dd>
+              <dd>{data.repositoryName}{data.audit ? " (#" + data.audit.repositoryId + ")" : ""}</dd>
             </div>
             <div>
               <dt>Connection</dt>
@@ -342,7 +363,7 @@ function SetupReview({
               {receipt.action === "create"
                 ? "Create this subscription, link it to the repository, and install a signed GitHub webhook."
                 : "Install the GitHub webhook for this existing subscription."}{" "}
-              GitHub sends a setup ping; notification delivery is verified
+              GitHub sends a setup ping. Verify notification delivery
               separately.
             </p>
           ) : (
@@ -443,7 +464,7 @@ function SetupReview({
                     })
                   }
                 >
-                  Back to editing
+                  {data.audit ? "Back to coverage" : "Back to editing"}
                 </Button>
                 <Button
                   disabled={
@@ -493,7 +514,7 @@ function SetupReview({
                   })
                 }
               >
-                Review installation again
+                {data.audit ? "Back to coverage" : "Review installation again"}
               </Button>
             ) : null}
           </div>

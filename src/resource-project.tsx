@@ -14,16 +14,7 @@ import {
   DialogHeader,
   DialogTitle,
 } from "./components/ui/dialog";
-import {
-  AlertDialog,
-  AlertDialogAction,
-  AlertDialogCancel,
-  AlertDialogContent,
-  AlertDialogDescription,
-  AlertDialogFooter,
-  AlertDialogHeader,
-  AlertDialogTitle,
-} from "./components/ui/alert-dialog";
+import { DraftRefresh } from "./draft-refresh";
 import {
   Select,
   SelectContent,
@@ -93,9 +84,10 @@ function AssociationForm({
         : null) ??
       null,
   );
-  const [busy, setBusy] = useState(false);
+  const [submitting, setSubmitting] = useState(false);
+  const [refreshing, setRefreshing] = useState(false);
+  const busy = refreshing || submitting;
   const [error, setError] = useState<unknown>(null);
-  const [reload, setReload] = useState(false);
   const client = useQueryClient();
   const dirty = (project?.id ?? null) !== base.projectId;
   const guard = useCloseGuard(dirty || busy, onClose);
@@ -108,7 +100,7 @@ function AssociationForm({
   );
   async function loadSaved() {
     if (busy) return;
-    setBusy(true);
+    setRefreshing(true);
     setError(null);
     try {
       const saved = await loadAssociation(
@@ -120,13 +112,13 @@ function AssociationForm({
     } catch (failure) {
       setError(failure);
     } finally {
-      setBusy(false);
+      setRefreshing(false);
     }
   }
   async function save(event: FormEvent) {
     event.preventDefault();
     if (busy || !canEdit || changed || !dirty || !project) return;
-    setBusy(true);
+    setSubmitting(true);
     setError(null);
     try {
       await command<ResourceProject>(
@@ -153,7 +145,7 @@ function AssociationForm({
     } catch (failure) {
       setError(failure);
     } finally {
-      setBusy(false);
+      setSubmitting(false);
     }
   }
   return (
@@ -236,14 +228,13 @@ function AssociationForm({
                   project context is not inherited by its resources.
                 </p>
               </div>
-              <Button
-                type="button"
-                variant="outline"
+              <DraftRefresh
+                subject="association"
+                dirty={dirty}
                 disabled={busy}
-                onClick={() => setReload(true)}
-              >
-                Load saved association
-              </Button>
+                refreshing={refreshing}
+                onRefresh={loadSaved}
+              />
             </div>
             <div className="project-dialog-actions">
               <Button
@@ -258,30 +249,13 @@ function AssociationForm({
                 type="submit"
                 disabled={busy || !canEdit || changed || !dirty || !project}
               >
-                {busy ? "Saving..." : "Save association"}
+                {submitting ? "Saving..." : "Save association"}
               </Button>
             </div>
           </form>
         </DialogContent>
       </Dialog>
       <DiscardDialog guard={guard} busy={busy} />
-      <AlertDialog open={reload} onOpenChange={setReload}>
-        <AlertDialogContent>
-          <AlertDialogHeader>
-            <AlertDialogTitle>Replace this association draft?</AlertDialogTitle>
-            <AlertDialogDescription>
-              Discard your selection and load the saved association. Your draft
-              stays intact if the read fails.
-            </AlertDialogDescription>
-          </AlertDialogHeader>
-          <AlertDialogFooter>
-            <AlertDialogCancel disabled={busy}>Keep editing</AlertDialogCancel>
-            <AlertDialogAction disabled={busy} onClick={() => void loadSaved()}>
-              Load saved association
-            </AlertDialogAction>
-          </AlertDialogFooter>
-        </AlertDialogContent>
-      </AlertDialog>
     </>
   );
 }

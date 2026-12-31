@@ -289,7 +289,7 @@ export class ProjectResourcesService {
   private conflict(): never {
     throw new DomainError(
       "revision_conflict",
-      "The resource association, selected project, connection, or access changed. Keep your draft and load saved metadata before retrying.",
+      "The resource association, selected project, connection, or access changed. Check the current association before trying again.",
       409,
     );
   }

@@ -74,6 +74,10 @@
   gap: 8px;
   font-size: var(--hq-text-ui);
 }
+.hook-summary > h2 {
+  font-size: 1.125rem;
+  font-weight: 600;
+}
 .hook-summary .hq-disclosure {
   border: 0;
   border-radius: 0;
@@ -408,6 +412,9 @@
   background: var(--popover);
   border-top: 1px solid var(--border);
 }
+.hook-policy-form > .hook-actions > button:first-child {
+  margin-inline-end: auto;
+}
 .hook-policy-dialog [data-slot="dialog-title"],
 .hook-policy-dialog [data-slot="alert-dialog-title"] {
   font-size: 1.15rem;
@@ -531,6 +538,16 @@
   .hooks-workspace [role="combobox"] {
     min-height: 40px;
   }
+  .hooks-workspace .hook-views {
+    gap: 2px;
+  }
+  .hooks-workspace .hook-views > button {
+    padding-inline: 6px;
+    font-size: var(--hq-text-support);
+  }
+  .hooks-workspace .hook-summary {
+    gap: 4px;
+  }
   .hook-connection-bar .hook-field {
     flex: 1;
     width: auto;
@@ -550,6 +567,9 @@
   .hook-policy-columns,
   .hook-policy-destination-list {
     grid-template-columns: 1fr;
+  }
+  .hook-policy-form > .hook-actions > button[type="submit"] {
+    width: 100%;
   }
   .hook-policy-dialog .hook-actions,
   .hook-policy-dialog .hook-pagination > div {
@@ -610,7 +630,7 @@
   .hook-table tr {
     display: grid;
     grid-template-columns: minmax(0, 1fr) auto;
-    grid-template-areas: "identity state" "destination destination" "time action";
+    grid-template-areas: "identity state" "destination action" "time action";
     gap: 8px 12px;
     padding: 12px;
     border-bottom: 1px solid var(--border);

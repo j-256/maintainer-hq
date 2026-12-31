@@ -111,7 +111,7 @@ export async function mockHookPolicies(
       }
       case "hooks_policy_destinations": {
         if (input.revision !== state.revision)
-          return fail("Destination inventory changed. Load saved routing.");
+          return fail("Available destinations changed. Refresh routing.");
         result = {
           result: {
             ...authority(),
@@ -148,7 +148,7 @@ export async function mockHookPolicies(
       case "hooks_policy_plan": {
         if (state.rejectPlan || input.revision !== state.revision)
           return fail(
-            "Saved routing changed. Your draft is preserved; load saved routing before reviewing again.",
+            "Saved routing changed. Your edits are still here.",
           );
         if (!state.reviews.has(input.reviewId))
           state.reviews.set(input.reviewId, {

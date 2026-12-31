@@ -131,6 +131,33 @@ test("reopens and reconciles a lost apply response without sending another chang
   ).toHaveLength(1);
 });
 
+test("refreshes clean routing and confirms before discarding unsaved changes", async ({ page }) => {
+  const state = await mockHookPolicies(page);
+  const dialog = await editor(page);
+  const refresh = dialog.getByRole("button", { name: "Refresh routing" });
+  const discard = dialog.getByRole("button", { name: "Discard changes" });
+  const enabled = dialog.getByRole("checkbox", { name: "Enabled for future events" });
+  await expect(discard).toHaveCount(0);
+  state.policy.enabled = false;
+  await refresh.click();
+  await expect(enabled).not.toBeChecked();
+  await expect(page.getByRole("alertdialog")).toHaveCount(0);
+  await enabled.check();
+  await expect(refresh).toHaveCount(0);
+  await discard.click();
+  const confirmation = page.getByRole("alertdialog");
+  await expect(confirmation).toContainText("Discard changes and reload routing?");
+  await confirmation.getByRole("button", { name: "Keep editing" }).click();
+  await expect(discard).toBeFocused();
+  await expect(enabled).toBeChecked();
+  await page.keyboard.press("Enter");
+  await confirmation.getByRole("button", { name: "Discard and reload" }).click();
+  await expect(refresh).toBeFocused();
+  await expect(enabled).not.toBeChecked();
+  expect(state.reviews.size).toBe(0);
+  expect(state.applies).toBe(0);
+});
+
 test("keeps drafts on conflict, validation, failed reload and dismissal", async ({
   page,
 }) => {
@@ -156,10 +183,10 @@ test("keeps drafts on conflict, validation, failed reload and dismissal", async 
   );
   await page.getByRole("button", { name: "Keep editing" }).click();
   state.rejectRead = true;
-  await dialog.getByRole("button", { name: "Load saved routing" }).click();
+  await dialog.getByRole("button", { name: "Discard changes" }).click();
   await page
     .getByRole("alertdialog")
-    .getByRole("button", { name: "Load saved routing" })
+    .getByRole("button", { name: "Discard and reload" })
     .click();
   await expect(dialog.getByRole("alert")).toContainText(
     "Synthetic routing read failed",
@@ -168,10 +195,10 @@ test("keeps drafts on conflict, validation, failed reload and dismissal", async 
     "github.*",
   );
   state.rejectRead = false;
-  await dialog.getByRole("button", { name: "Load saved routing" }).click();
+  await dialog.getByRole("button", { name: "Discard changes" }).click();
   await page
     .getByRole("alertdialog")
-    .getByRole("button", { name: "Load saved routing" })
+    .getByRole("button", { name: "Discard and reload" })
     .click();
   await expect(filters.getByLabel("Include event types")).toHaveValue("");
   await expect(
@@ -222,6 +249,8 @@ for (const options of [{ viewer: true }, { canConfigure: false }]) {
       await expect(
         page.getByRole("checkbox", { name: "Enabled for future events" }),
       ).toBeDisabled();
+      await expect(page.getByRole("button", { name: "Refresh routing" })).toBeEnabled();
+      await expect(page.getByRole("button", { name: "Review changes" })).toHaveCount(0);
       await expect(page.getByRole("dialog")).toContainText(
         options.viewer
           ? "Your workspace role can inspect routing"

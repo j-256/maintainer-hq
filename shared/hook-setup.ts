@@ -1,3 +1,4 @@
+import { auditGuard, auditResultSchema } from "./hook-audit";
 import { z } from "zod";
 import { idSchema, workspaceInput } from "./domain";
 import type { HookReview } from "./hooks";
@@ -15,6 +16,10 @@ export const HOOK_SETUP_EVENTS = [
   "check_suite",
   "repository",
   "deployment_status",
+  "star",
+  "code_scanning_alert",
+  "dependabot_alert",
+  "secret_scanning_alert",
 ] as const;
 const name = z
   .string()
@@ -72,6 +77,7 @@ export const hookSetupPlanInput = hookSetupConnectionInput
     sinks,
   })
   .strict();
+export const hookReconciliationPlanInput = hookSetupPlanInput.omit({ events: true, name: true }).extend({ audit: auditGuard }).strict();
 export const hookSetupStatusInput = hookSetupConnectionInput
   .extend({ resourceId: z.uuid() })
   .strict();
@@ -144,6 +150,7 @@ export const hookSetupStatusSchema = z
   })
   .strict();
 export const hookSetupResults = {
+  github_repository_audit: auditResultSchema,
   github_repository_hooks: hookGitHubInventorySchema,
   github_setup_configuration: hookSetupConfigurationSchema,
   github_setup_plan: hookSetupReceiptSchema,
@@ -163,6 +170,7 @@ export type HookSetupReview = {
   connectionName: string;
   repositoryId: string;
   repositoryName: string;
+  audit?: z.infer<typeof auditGuard>;
   actorMatches: boolean;
   createdAt: string;
   expiresAt: string;

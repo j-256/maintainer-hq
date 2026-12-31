@@ -38,4 +38,4 @@ Deploy compatible Hookrelay with `0011_github_handoffs.sql`, active D1 authority
 
 Handoff creates management and local review records. Combined Free-plan CPU and billable rows are unmeasured. Hookrelay documents its indexed lookup and traffic estimates against official limits checked on 2026-11-05. [Provider estimates](https://github.com/j-256/hookrelay/blob/main/docs/github-handoff.md) and [HQ hosting limits](cloudflare-capacity.md#cloudflare-free-plan-compatibility)
 
-For a loopback demo, set `HQ_HANDOFF_DEMO=true` in the development checkout's ignored `.dev.vars`, run `npm run dev:prepare`, and start development. Its synthetic provider resets on restart.
+For a loopback demo, run `npm run dev:prepare`, then `HQ_HANDOFF_DEMO=true npm run dev`. The synthetic connection supports manual handoff and the [coverage dashboard](hooks.md#check-repository-coverage). Add example repositories to the development workspace. Use `example/orphan` for an unmatched receiver and `example/denied` for a refused inventory. Provider state resets on restart. No GitHub calls are made.

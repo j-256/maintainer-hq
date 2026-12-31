@@ -70,3 +70,16 @@ test("Vite releases replace development bindings and enable only reviewed capabi
     { type: "scheduled", schedule: "*/5 * * * *" },
   ]);
 });
+
+test("the synthetic hook connection stays in the development worker", () => {
+  const initial = process.env.HQ_HANDOFF_DEMO;
+  try {
+    process.env.HQ_HANDOFF_DEMO = "true";
+    assert.deepEqual(viteWorker("development").worker.env?.HQ_HANDOFF_DEMO, { type: "text", value: "true" });
+    assert.equal(viteWorker("e2e").worker.env?.HQ_HANDOFF_DEMO, undefined);
+    assert.equal(viteWorker("production").worker.env?.HQ_HANDOFF_DEMO, undefined);
+  } finally {
+    if (initial === undefined) delete process.env.HQ_HANDOFF_DEMO;
+    else process.env.HQ_HANDOFF_DEMO = initial;
+  }
+});

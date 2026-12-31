@@ -14,11 +14,28 @@ HQ owns workspace connections, repository and project links, and the operation j
 | Connect and associate | `hooks_connections`, `hooks_providers`, `hooks_connection_save`, `hooks_association_get`, `hooks_association_save` |
 | Inspect signals, subscriptions, deliveries, and routing | `hooks_snapshot`, `hooks_signals`, `hooks_subscriptions`, `hooks_deliveries`, `hooks_delivery`, `hooks_configuration`, `hooks_policy_subscriptions`, `hooks_policy_destinations`, `hooks_policy_subscription` |
 | Review routing, retries, or dispositions | Use `hooks_policy_`, `hooks_retry_`, or `hooks_resolution_` with `plan`, `get`, `apply`, or `reconcile` |
+| Audit coverage and install a selected profile | `hooks_audit`, `hooks_reconciliation_plan`, and `hooks_reconciliation_apply` |
 | Install and verify GitHub hooks | `hooks_github_inventory`, `hooks_setup_configuration`, `hooks_setup_status`, and `hooks_setup_` with `plan`, `get`, `apply`, or `reconcile` |
 | Manage destinations, subscriptions, and owned hooks | `hooks_lifecycle_configuration` and `hooks_lifecycle_` with `plan`, `get`, `apply`, or `reconcile` |
 | Recover an operation | `hooks_history` identifies the kind of receipt to reopen. Reuse the original plan ID and fingerprint. |
 
 For exact inputs, run `npm run cli -- schema <command>`. Reader automation may inspect metadata. Source publishers and activity reporters have no provider management access.
+
+### Audit and repair repository hooks
+
+1. Choose a workspace and an enabled connection from `hooks_connections`. For an owner catalog outside HQ, use [fleet discovery](fleet-enrollment.md#shared-commands-and-bounds) first. Review enrollment separately.
+2. Call `hooks_audit` with `workspaceId` and `connectionId`. Supply an optional HQ `repositoryId` for one repository or pass `nextCursor` as `after` until null. Keep the same selection across pages. Optional `profiles` sets an explicit comparison for that scan. Omission respects existing profile subsets. Treat each page as a dated observation. A failed or incomplete row cannot establish absence, even on the last page.
+3. For a missing profile call `hooks_reconciliation_plan` with a new UUID `reviewId`, the workspace and connection IDs, the page's `connectionRevision`, row `id` as `repositoryId`, row `revision` as `repositoryRevision`, and report `authorityId` and `revision`. Set `audit` to the report's numeric `repositoryId`, `nodeId`, and chosen `profile` (`activity`, `stars`, or `alerts`). Include explicit `sinks` from `hooks_policy_destinations`. Use `resourceId: null` for creation or the existing automatic route ID for reinstallation. The review derives the profile name, events, and delivery filter.
+4. Inspect the returned review, then pass `workspaceId`, its `id` as `planId`, and its `fingerprint` to `hooks_reconciliation_apply`. This reuses the durable setup journal. Recover through `hooks_setup_get` and `hooks_setup_reconcile` before retrying any uncertain result. Read `hooks_setup_status` and audit again. Each action is individually reviewed because applying it can advance the shared routing revision.
+
+```sh
+npm run cli -- call hooks_audit -i audit.json
+npm run cli -- schema hooks_reconciliation_plan
+npm run cli -- call hooks_reconciliation_plan -i selection.json
+npm run cli -- call hooks_reconciliation_apply -i approved.json
+```
+
+Deploy a compatible Hookrelay provider with `github_repository_audit` and audited setup support before using this workflow. The provider checks the exact receiver internally. HQ obtains safe metadata and never receives private URLs. Set GitHub webhook read access for inspection and grant write and provisioning access separately for approved installations. A page makes up to `AUDIT_LIMITS.PAGE` provider calls. Each includes a repository lookup, up to three hook pages, and bounded routing queries. Installation repeats the check at review and before applying the change. No scheduled scans are added. Combined CPU and billable D1 usage on Free remain unmeasured. See the [capacity record](cloudflare-capacity.md#cloudflare-free-plan-compatibility).
 
 ### Supply private destination settings
 

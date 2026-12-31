@@ -6,6 +6,7 @@ import { GitHubAppManifests } from "./github-app-manifest";
 import { DependabotChanges } from "./dependabot-changes";
 import { DependabotOperations } from "./dependabot-operations";
 import { credentialIsCurrentSql } from "./credential-expiry";
+import { auditHooks } from "./hook-audit";
 import { HookSetup } from "./hook-setup";
 import { ExpectationReviews } from "./expectation-review";
 import {
@@ -501,6 +502,9 @@ export class WorkspaceService {
   hooksSetupConfiguration(input: unknown) {
     return new HookSetup(this).configuration(input);
   }
+  hooksAudit(input: unknown) { return auditHooks(this, input); }
+  hooksReconciliationPlan(input: unknown) { return new HookSetup(this).plan(input, true); }
+  hooksReconciliationApply(input: unknown) { return new HookSetup(this).apply(input, true); }
   hooksGitHubInventory(input: unknown) {
     return new HookSetup(this).inventory(input);
   }

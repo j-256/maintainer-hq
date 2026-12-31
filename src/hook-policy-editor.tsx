@@ -26,16 +26,7 @@ import {
   DialogHeader,
   DialogTitle,
 } from "./components/ui/dialog";
-import {
-  AlertDialog,
-  AlertDialogAction,
-  AlertDialogCancel,
-  AlertDialogContent,
-  AlertDialogDescription,
-  AlertDialogFooter,
-  AlertDialogHeader,
-  AlertDialogTitle,
-} from "./components/ui/alert-dialog";
+import { DraftRefresh } from "./draft-refresh";
 import { DiscardDialog, useCloseGuard } from "./source-editor";
 import {
   HookError,
@@ -95,11 +86,10 @@ export function HookDestinations({
   return (
     <div className="hook-policy-destinations">
       <p className="hook-muted">
-        Choose existing destinations. Their private endpoints and credentials
-        are unchanged.
+        Select where notifications should go.
       </p>
       {query.isPending ? (
-        <p role="status">Reading available destinations...</p>
+        <p role="status">Loading destinations...</p>
       ) : null}
       {query.error ? (
         <>
@@ -110,7 +100,7 @@ export function HookDestinations({
             disabled={query.isFetching}
             onClick={() => void query.refetch()}
           >
-            Retry destination read
+            Retry loading destinations
           </Button>
         </>
       ) : null}
@@ -142,28 +132,32 @@ export function HookDestinations({
               </label>
             ))}
           </div>
-          {!data.items.length ? <p>No destinations in this page.</p> : null}
-          <nav className="hook-pagination" aria-label="Destination pages">
-            <span>Page {cursors.length}</span>
-            <div>
-              <Button
-                type="button"
-                variant="outline"
-                disabled={query.isFetching || cursors.length < 2}
-                onClick={() => setCursors(cursors.slice(0, -1))}
-              >
-                Previous destinations
-              </Button>
-              <Button
-                type="button"
-                variant="outline"
-                disabled={query.isFetching || !data.nextCursor}
-                onClick={() => setCursors([...cursors, data.nextCursor])}
-              >
-                Next destinations
-              </Button>
-            </div>
-          </nav>
+          {!data.items.length ? (
+            <p>{cursor || data.nextCursor ? "No destinations on this page." : "No destinations available. Ask a workspace owner to add one."}</p>
+          ) : null}
+          {cursor || data.nextCursor ? (
+            <nav className="hook-pagination" aria-label="Destination pages">
+              <span>Page {cursors.length}</span>
+              <div>
+                <Button
+                  type="button"
+                  variant="outline"
+                  disabled={query.isFetching || cursors.length < 2}
+                  onClick={() => setCursors(cursors.slice(0, -1))}
+                >
+                  Previous destinations
+                </Button>
+                <Button
+                  type="button"
+                  variant="outline"
+                  disabled={query.isFetching || !data.nextCursor}
+                  onClick={() => setCursors([...cursors, data.nextCursor])}
+                >
+                  Next destinations
+                </Button>
+              </div>
+            </nav>
+          ) : null}
         </>
       ) : null}
     </div>
@@ -191,9 +185,10 @@ export function HookPolicyEditor({
   const client = useQueryClient();
   const [base, setBase] = useState<Base | null>(null);
   const [draft, setDraft] = useState<HookPolicyDraft | null>(null);
-  const [busy, setBusy] = useState(false);
+  const [submitting, setSubmitting] = useState(false);
+  const [refreshing, setRefreshing] = useState(false);
+  const busy = refreshing || submitting;
   const [error, setError] = useState<unknown>(null);
-  const [reload, setReload] = useState(false);
   const attempt = useRef<{ key: string; id: string } | null>(null);
   const key = [
     "hooks",
@@ -287,7 +282,7 @@ export function HookPolicyEditor({
     availability.isError ||
     !canEdit;
   async function loadSaved() {
-    setBusy(true);
+    setRefreshing(true);
     setError(null);
     try {
       const saved = await command<{ result: Detail }>(
@@ -306,8 +301,7 @@ export function HookPolicyEditor({
     } catch (failure) {
       setError(failure);
     } finally {
-      setBusy(false);
-      setReload(false);
+      setRefreshing(false);
     }
   }
   async function review(event: FormEvent) {
@@ -327,7 +321,7 @@ export function HookPolicyEditor({
       const identity = JSON.stringify(fields);
       if (attempt.current?.key !== identity)
         attempt.current = { key: identity, id: crypto.randomUUID() };
-      setBusy(true);
+      setSubmitting(true);
       const result = await command<HookPolicyReview>(
         "hooks_policy_plan",
         { ...fields, reviewId: attempt.current.id },
@@ -341,7 +335,7 @@ export function HookPolicyEditor({
     } catch (failure) {
       setError(failure);
     } finally {
-      setBusy(false);
+      setSubmitting(false);
     }
   }
   return (
@@ -368,8 +362,8 @@ export function HookPolicyEditor({
               {base ? ": " + base.detail.name : ""}
             </DialogTitle>
             <DialogDescription>
-              Control future events handled by this subscription. Existing
-              queued deliveries and the upstream webhook are unchanged.
+              Choose where to send future events. Queued deliveries and the
+              original webhook stay unchanged.
             </DialogDescription>
           </DialogHeader>
           {query.isPending && !unavailable ? (
@@ -380,8 +374,8 @@ export function HookPolicyEditor({
           {error ? <HookError error={error} /> : null}
           {unavailable ? (
             <p className="permission-notice">
-              This HQ connection is unavailable. Your draft is preserved; enable
-              or restore the connection before continuing.
+              This connection is unavailable. Your edits are safe. Enable or
+              restore the connection to continue.
             </p>
           ) : null}
           {configuration && !canEdit ? (
@@ -396,8 +390,10 @@ export function HookPolicyEditor({
           ) : null}
           {changed ? (
             <p className="hook-notice" role="status">
-              Saved routing or the connection changed. Your draft is preserved.
-              Load saved routing before preparing another review.
+              Routing or the connection changed elsewhere.{" "}
+              {dirty
+                ? "Copy any edits you want to keep, then discard changes to reload routing."
+                : "Refresh routing to see the latest settings."}
             </p>
           ) : null}
           {base && draft ? (
@@ -409,10 +405,6 @@ export function HookPolicyEditor({
                 Source: {base.detail.source}. Revision {base.detail.revision}.
                 Read <HookTime value={base.detail.observedAt} />.
               </p>
-              <HookPolicyIdentity
-                resourceId={resourceId}
-                authorityId={base.detail.authorityId}
-              />
               <fieldset disabled={blocked}>
                 <legend>Routing</legend>
                 <label className="hook-checkbox">
@@ -503,26 +495,29 @@ export function HookPolicyEditor({
                   ))}
                 </fieldset>
               ) : null}
+              <HookPolicyIdentity
+                resourceId={resourceId}
+                authorityId={base.detail.authorityId}
+              />
               <div className="hook-actions">
+                <DraftRefresh
+                  subject="routing"
+                  dirty={dirty}
+                  disabled={busy || unavailable}
+                  refreshing={refreshing}
+                  onRefresh={loadSaved}
+                />
                 <Button
                   type="button"
                   variant="outline"
                   disabled={busy}
                   onClick={guard.requestClose}
                 >
-                  {dirty ? "Cancel" : "Close"}
+                  Close
                 </Button>
-                <Button
-                  type="button"
-                  variant="outline"
-                  disabled={busy || unavailable}
-                  onClick={() => (dirty ? setReload(true) : void loadSaved())}
-                >
-                  Load saved routing
-                </Button>
-                {canOperate ? (
+                {canEdit ? (
                   <Button type="submit" disabled={blocked || !dirty}>
-                    {busy ? "Preparing review..." : "Review changes"}
+                    {submitting ? "Preparing review..." : "Review changes"}
                   </Button>
                 ) : null}
               </div>
@@ -540,38 +535,13 @@ export function HookPolicyEditor({
                   void availability.refetch();
                 }}
               >
-                Retry read
+                Try again
               </Button>
             </div>
           )}
         </DialogContent>
       </Dialog>
       <DiscardDialog guard={guard} busy={busy} />
-      <AlertDialog open={reload} onOpenChange={setReload}>
-        <AlertDialogContent className="hook-dialog">
-          <AlertDialogHeader>
-            <AlertDialogTitle>
-              Replace your draft with saved routing?
-            </AlertDialogTitle>
-            <AlertDialogDescription>
-              Your edits will be replaced only after a successful read from
-              Hookrelay.
-            </AlertDialogDescription>
-          </AlertDialogHeader>
-          <AlertDialogFooter>
-            <AlertDialogCancel disabled={busy}>Keep editing</AlertDialogCancel>
-            <AlertDialogAction
-              disabled={busy}
-              onClick={(event) => {
-                event.preventDefault();
-                void loadSaved();
-              }}
-            >
-              {busy ? "Loading..." : "Load saved routing"}
-            </AlertDialogAction>
-          </AlertDialogFooter>
-        </AlertDialogContent>
-      </AlertDialog>
     </>
   );
 }

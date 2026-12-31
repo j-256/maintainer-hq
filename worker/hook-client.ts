@@ -213,7 +213,7 @@ export async function callHookProvider<K extends HookCommand>(
             .object({ error: z.object({ code: z.string().max(80) }) })
             .safeParse(data);
           const rawCode = error.success ? error.data.error.code : "";
-          const code = command === "github_repository_hooks" && Object.hasOwn(githubInventoryErrors, rawCode)
+          const code = (command === "github_repository_hooks" || command === "github_repository_audit") && Object.hasOwn(githubInventoryErrors, rawCode)
             ? githubInventoryErrors[rawCode as keyof typeof githubInventoryErrors]
             : Object.hasOwn(providerMessages, rawCode) ? rawCode : "unavailable";
           throw new HookProviderError(code, response.status, response.headers.get("cache-control") === "no-store" ? hookProviderRejection(response.status, data, "management") : null);

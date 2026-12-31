@@ -19,16 +19,7 @@ import {
   DialogHeader,
   DialogTitle,
 } from "./components/ui/dialog";
-import {
-  AlertDialog,
-  AlertDialogAction,
-  AlertDialogCancel,
-  AlertDialogContent,
-  AlertDialogDescription,
-  AlertDialogFooter,
-  AlertDialogHeader,
-  AlertDialogTitle,
-} from "./components/ui/alert-dialog";
+import { DraftRefresh } from "./draft-refresh";
 import { DiscardDialog, useCloseGuard } from "./source-editor";
 import { HookError } from "./hook-components";
 import { projectHref } from "./project-inventory";
@@ -153,9 +144,10 @@ function LinksForm({
       : [suggestedRepositoryId],
   );
   const [search, setSearch] = useState("");
-  const [busy, setBusy] = useState(false);
+  const [submitting, setSubmitting] = useState(false);
+  const [refreshing, setRefreshing] = useState(false);
+  const busy = refreshing || submitting;
   const [error, setError] = useState<unknown>(null);
-  const [reload, setReload] = useState(false);
   const client = useQueryClient();
   const dirty =
     JSON.stringify([...draft].sort()) !==
@@ -172,7 +164,7 @@ function LinksForm({
     value.fullName.toLocaleLowerCase().includes(search.toLocaleLowerCase()),
   );
   async function loadSaved() {
-    setBusy(true);
+    setRefreshing(true);
     setError(null);
     try {
       const saved = await command<ResourceLinks>(
@@ -185,13 +177,13 @@ function LinksForm({
     } catch (failure) {
       setError(failure);
     } finally {
-      setBusy(false);
+      setRefreshing(false);
     }
   }
   async function save(event: FormEvent) {
     event.preventDefault();
     if (busy || !canEdit) return;
-    setBusy(true);
+    setSubmitting(true);
     setError(null);
     try {
       await command(
@@ -220,7 +212,7 @@ function LinksForm({
     } catch (failure) {
       setError(failure);
     } finally {
-      setBusy(false);
+      setSubmitting(false);
     }
   }
   return (
@@ -313,14 +305,13 @@ function LinksForm({
               ) : null}
             </div>
             <div className="form-actions">
-              <Button
-                type="button"
-                variant="ghost"
+              <DraftRefresh
+                subject="links"
+                dirty={dirty}
                 disabled={busy}
-                onClick={() => (dirty ? setReload(true) : void loadSaved())}
-              >
-                Load saved links
-              </Button>
+                refreshing={refreshing}
+                onRefresh={loadSaved}
+              />
               <Button
                 type="button"
                 variant="outline"
@@ -331,7 +322,7 @@ function LinksForm({
               </Button>
               {canEdit ? (
                 <Button type="submit" disabled={busy || !dirty}>
-                  {busy ? "Saving..." : "Save links"}
+                  {submitting ? "Saving..." : "Save links"}
                 </Button>
               ) : null}
             </div>
@@ -339,23 +330,6 @@ function LinksForm({
         </DialogContent>
       </Dialog>
       <DiscardDialog guard={guard} busy={busy} />
-      <AlertDialog open={reload} onOpenChange={setReload}>
-        <AlertDialogContent>
-          <AlertDialogHeader>
-            <AlertDialogTitle>Replace this draft?</AlertDialogTitle>
-            <AlertDialogDescription>
-              Load the latest saved repository links. Your draft stays intact if
-              the read fails.
-            </AlertDialogDescription>
-          </AlertDialogHeader>
-          <AlertDialogFooter>
-            <AlertDialogCancel>Keep editing</AlertDialogCancel>
-            <AlertDialogAction onClick={() => void loadSaved()}>
-              Load saved links
-            </AlertDialogAction>
-          </AlertDialogFooter>
-        </AlertDialogContent>
-      </AlertDialog>
     </>
   );
 }
