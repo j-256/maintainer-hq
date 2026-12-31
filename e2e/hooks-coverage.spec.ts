@@ -1,8 +1,19 @@
 import AxeBuilder from "@axe-core/playwright";
-import { test, expect } from "./test-fixture";
+import { test, expect, type Page } from "./test-fixture";
 import { mockHookPolicies, POLICY_AUTHORITY_ID } from "./hooks-policy-fixture";
 import { HOOK_CONNECTION, mockHooks } from "./hooks-fixture";
-import { assessHooks, type AuditRepository } from "../shared/hook-audit";
+import { assessHooks, type AuditRepository, type AuditRow } from "../shared/hook-audit";
+
+async function mockAudit(page: Page, rows: AuditRow[]) {
+  await page.route("**/api/commands/repositories_list", route => route.fulfill({ json:
+    rows.map(({ id, fullName, revision }) => ({ id, fullName, revision, workspaceId: "development" })),
+  }));
+  await page.route("**/api/commands/hooks_audit", route => {
+    const { repositoryId } = route.request().postDataJSON();
+    const items = rows.filter(row => row.id === repositoryId);
+    return route.fulfill({ json: { connectionRevision: HOOK_CONNECTION.revision, nextCursor: null, items } });
+  });
+}
 
 test("coverage shows incomplete and orphaned repositories without enabling unsafe setup", async ({ page }) => {
   await mockHooks(page);
@@ -10,24 +21,16 @@ test("coverage shows incomplete and orphaned repositories without enabling unsaf
   const audit = { authorityId: "a".repeat(32), revision: 1, mode: "active" as const,
     repository: repo.fullName, repositoryId: 123, nodeId: "R_test", observedAt: new Date().toISOString(),
     routes: [], items: [], complete: true };
-  const pages: (string | null)[] = [];
-  await page.route("**/api/commands/hooks_audit", async route => {
-    const { after } = route.request().postDataJSON();
-    pages.push(after);
-    await route.fulfill({ json: {
-      connectionRevision: HOOK_CONNECTION.revision, nextCursor: after ? null : "alpha",
-      items: after ? [
-        assessHooks({ ...repo, id: "beta", fullName: "owner/beta" }, null, "denied"),
-        assessHooks({ ...repo, id: "lost", fullName: "owner/lost" }, { ...audit, repository: "owner/lost", complete: false,
-          items: [{ id: 42, events: ["push"], target: "orphan", resourceId: null, active: true, valid: true }] }, "limited"),
-      ] : [assessHooks(repo, audit, null)],
-    } });
-  });
+  await mockAudit(page, [
+    assessHooks(repo, audit, null),
+    assessHooks({ ...repo, id: "beta", fullName: "owner/beta" }, null, "denied"),
+    assessHooks({ ...repo, id: "lost", fullName: "owner/lost" }, { ...audit, repository: "owner/lost", complete: false,
+      items: [{ id: 42, events: ["push"], target: "orphan", resourceId: null, active: true, valid: true }] }, "limited"),
+  ]);
   await page.goto("/hooks?workspace=development&view=coverage");
   const coverage = page.getByRole("region", { name: "Hook coverage" });
   await coverage.getByRole("button", { name: "Scan repositories" }).click();
   await expect(coverage.getByRole("status")).toContainText("Scan complete");
-  expect(pages).toEqual([null, "alpha"]);
   await expect(coverage.getByText("No hooks", { exact: true })).toHaveCount(1);
   await expect(coverage.getByText("Access denied", { exact: true })).toBeVisible();
   await expect(coverage.getByText(/denied access to 1 repository/)).toBeVisible();
@@ -53,12 +56,10 @@ test("coverage shows incomplete and orphaned repositories without enabling unsaf
 test("reports scope and name exclusions without an access warning or setup actions", async ({ page }) => {
   await mockHooks(page);
   const repo: AuditRepository = { id: "excluded", fullName: "other/repo", linked: [], revision: 1, lifecycle: "active", expectation: "required" };
-  await page.route("**/api/commands/hooks_audit", route => route.fulfill({ json: {
-    connectionRevision: HOOK_CONNECTION.revision, nextCursor: null, items: [
-      assessHooks(repo, null, "outside_scope"),
-      assessHooks({ ...repo, id: "old", fullName: "owner/old", lifecycle: "archived" }, null, "repository_unavailable"),
-    ],
-  } }));
+  await mockAudit(page, [
+    assessHooks(repo, null, "outside_scope"),
+    assessHooks({ ...repo, id: "old", fullName: "owner/old", lifecycle: "archived" }, null, "repository_unavailable"),
+  ]);
   await page.goto("/hooks?workspace=development&view=coverage");
   const coverage = page.getByRole("region", { name: "Hook coverage" });
   await coverage.getByRole("button", { name: "Scan repositories" }).click();
@@ -90,9 +91,7 @@ test("returns from profile review to the same choices as coverage refreshes", as
   const authority = { authorityId: POLICY_AUTHORITY_ID, revision: 1, mode: "active" as const };
   const report = { ...authority, repository: repo.fullName, repositoryId: 123, nodeId: "R_test",
     observedAt: now, routes: [], items: [], complete: true };
-  await page.route("**/api/commands/hooks_audit", route => route.fulfill({ json: {
-    connectionRevision: HOOK_CONNECTION.revision, nextCursor: null, items: [assessHooks(repo, report, null)],
-  } }));
+  await mockAudit(page, [assessHooks(repo, report, null)]);
   await page.route("**/api/commands/hooks_setup_configuration", route => route.fulfill({ json: {
     configuration: { ...authority, canCreate: true, reason: "ready", observedAt: now },
   } }));
@@ -126,4 +125,74 @@ test("returns from profile review to the same choices as coverage refreshes", as
   await page.getByRole("button", { name: "Cancel" }).click();
   await expect(add).toBeFocused();
   await expect(phone).toHaveCount(0);
+});
+
+test("counts finished repositories individually, preserves partial progress and recounts on retry", async ({ page }) => {
+  await mockHooks(page);
+  const rows = ["alpha", "beta", "gamma", "delta", "epsilon", "zeta"].map(id => assessHooks({
+    id, fullName: "owner/" + id, linked: [], revision: 1, lifecycle: "active", expectation: "unmanaged",
+  }, null, id === "gamma" ? "rate_limited" : "outside_scope"));
+  await mockAudit(page, rows);
+  const waiting = new Map<string, () => Promise<void>>();
+  const requests: string[] = [];
+  await page.route("**/api/commands/hooks_audit", route => {
+    const { repositoryId } = route.request().postDataJSON();
+    requests.push(repositoryId);
+    waiting.set(repositoryId, () => route.fallback());
+  });
+  await page.goto("/hooks?workspace=development&view=coverage");
+  const coverage = page.getByRole("region", { name: "Hook coverage" });
+  await coverage.getByRole("button", { name: "Scan repositories" }).click();
+  const bar = coverage.getByRole("progressbar", { name: "Repositories scanned" });
+  await expect(bar).toHaveAttribute("max", "6");
+  await expect(bar).toHaveAttribute("value", "0");
+  await expect.poll(() => waiting.size).toBe(4);
+  await waiting.get("beta")!();
+  await expect(bar).toHaveAttribute("value", "1");
+  await expect(coverage.getByText("owner/beta")).toBeVisible();
+  await expect.poll(() => waiting.has("epsilon")).toBe(true);
+  await coverage.getByRole("button", { name: "Covered 0" }).click();
+  await waiting.get("gamma")!();
+  await expect(bar).toHaveAttribute("value", "2");
+  for (const id of ["epsilon", "alpha", "delta"]) await waiting.get(id)!();
+  await expect(coverage.getByRole("status")).toContainText("Partial scan");
+  await expect(coverage.getByRole("status")).toContainText("5 of 6");
+  await expect(bar).toHaveAttribute("value", "5");
+  expect(requests.sort()).toEqual(["alpha", "beta", "delta", "epsilon", "gamma"]);
+  rows.splice(1);
+  await coverage.getByRole("button", { name: "Scan again" }).click();
+  await expect(bar).toHaveAttribute("max", "1");
+  await expect(bar).toHaveAttribute("value", "0");
+  await expect.poll(() => requests.length).toBe(6);
+  await waiting.get("alpha")!();
+  await expect(coverage.getByRole("status")).toContainText("Scan complete");
+  await expect(bar).toHaveAttribute("value", "1");
+  rows.splice(0);
+  await coverage.getByRole("button", { name: "Scan again" }).click();
+  await expect(coverage.getByText("Enroll a repository to check its hooks.")).toBeVisible();
+  await expect(bar).toHaveCount(0);
+  expect(requests).toHaveLength(6);
+});
+
+test("preserves progress and rejects a result that no longer matches the starting list", async ({ page }) => {
+  await mockHooks(page);
+  const rows = ["first", "changed"].map(id => assessHooks({
+    id, fullName: "owner/" + id, linked: [], revision: 1, lifecycle: "active", expectation: "optional",
+  }, null, "outside_scope"));
+  await mockAudit(page, rows);
+  const coverage = page.getByRole("region", { name: "Hook coverage" });
+  const bar = coverage.getByRole("progressbar", { name: "Repositories scanned" });
+  await page.route("**/api/commands/hooks_audit", async route => {
+    if (route.request().postDataJSON().repositoryId !== "changed") return route.fallback();
+    await expect(bar).toHaveAttribute("value", "1");
+    return route.fulfill({ json: {
+      connectionRevision: HOOK_CONNECTION.revision, nextCursor: null, items: [{ ...rows[1], revision: 2 }],
+    } });
+  });
+  await page.goto("/hooks?workspace=development&view=coverage");
+  await coverage.getByRole("button", { name: "Scan repositories" }).click();
+  await expect(coverage.getByRole("status")).toContainText("Scan interrupted");
+  await expect(bar).toHaveAttribute("aria-valuetext", "1 of 2 repositories scanned");
+  await expect(coverage.locator("summary")).toContainText("owner/first");
+  await expect(coverage.getByRole("button", { name: "Scan again" })).toBeEnabled();
 });

@@ -1,11 +1,11 @@
-import { lazy, Suspense, useEffect, useRef, useState } from "react";
-import { useInfiniteQuery, useQuery } from "@tanstack/react-query";
+import { lazy, Suspense, useRef, useState } from "react";
+import { useQuery } from "@tanstack/react-query";
 import { useSearchParams } from "react-router-dom";
 import { FLEET_REVIEW_PARAM } from "../shared/fleet-discovery";
 import { ResourceRepositoriesEditor } from "./resource-repositories";
 import { ChevronDown, ScanSearch, TriangleAlert } from "lucide-react";
-import { CAPABILITY, LIMITS, type Snapshot } from "../shared/domain";
-import { assessHooks, FINDING_LABELS, isAuditExclusion, type AuditFailure, type Finding, PROFILE_EVENTS, PROFILE_LABELS, profileName, type AuditPage, type AuditRow, type HookProfile } from "../shared/hook-audit";
+import { CAPABILITY, type Snapshot } from "../shared/domain";
+import { assessHooks, FINDING_LABELS, isAuditExclusion, type AuditFailure, type Finding, PROFILE_EVENTS, PROFILE_LABELS, profileName, type AuditRow, type HookProfile } from "../shared/hook-audit";
 import { HANDOFF_PROFILES } from "../shared/hook-handoff";
 import { HOOK_SETUP_DESTINATIONS, type HookSetupConfiguration, type HookSetupReview } from "../shared/hook-setup";
 import type { HookConnection } from "../shared/hooks";
@@ -13,6 +13,7 @@ import { Button } from "./components/ui/button";
 import { Checkbox } from "./components/ui/checkbox";
 import { Input } from "./components/ui/input";
 import { StatusBadge, type StatusTone } from "./components/ui/status";
+import { scanHooks, type HookScan } from "./hook-scan";
 import { command } from "./lib/api";
 import { HookError, HookTime, HOOK_REQUEST_TIMEOUT_MS } from "./hook-components";
 import { HookDestinations } from "./hook-policy-editor";
@@ -195,34 +196,32 @@ export function HookAudit(props: Props) {
   const enrollmentButton = useRef<HTMLButtonElement>(null);
   const canEnroll = snapshot.capabilities.includes(CAPABILITY.ADMIN) && snapshot.capabilities.includes(CAPABILITY.EDIT);
   const [scan, setScan] = useState(0);
-  const [running, setRunning] = useState(false);
+  const [progress, setProgress] = useState<HookScan>();
   const [filter, setFilter] = useState<Category>("All");
   const [search, setSearch] = useState("");
   const [compare, setCompare] = useState(false);
-  const query = useInfiniteQuery({
+  const query = useQuery({
     queryKey: ["hooks", workspaceId, "audit", connection.id, connection.revision, snapshot.principal.subject, snapshot.capabilities.join(","), scan],
-    initialPageParam: null as string | null,
-    queryFn: async ({ pageParam, signal }) => {
-      const page = await command<AuditPage>("hooks_audit", { workspaceId, connectionId: connection.id, after: pageParam }, signal);
-      if (page.connectionRevision !== connection.revision || (page.nextCursor && pageParam && page.nextCursor <= pageParam))
-        throw new Error("Connection or cursor changed. Start a new scan.");
-      return page;
+    queryFn: ({ signal }) => {
+      setProgress(undefined);
+      return scanHooks(workspaceId, connection, signal, setProgress);
     },
-    getNextPageParam: page => page.nextCursor,
     enabled: scan > 0, retry: false, refetchOnWindowFocus: false, refetchOnReconnect: false, gcTime: 0,
   });
-  const pages = query.data?.pages ?? [];
-  const last = pages.at(-1);
-  const throttled = last?.items.some(item => item.failure === "rate_limited");
-  const complete = !!last && !query.hasNextPage;
-  useEffect(() => {
-    if (!running || query.isFetching) return;
-    if (complete || throttled || query.isError || pages.length >= LIMITS.MAX_REPOSITORIES) setRunning(false);
-    else if (query.hasNextPage) void query.fetchNextPage();
-  }, [running, complete, throttled, pages.length, query.isError, query.isFetching, query.hasNextPage, query.fetchNextPage]);
-  const rows = pages.flatMap(page => page.items).map(row => compare ? assessHooks(row, row.report, row.failure, [...HANDOFF_PROFILES]) : row);
+  const current = query.isFetching || query.isError ? progress : query.data;
+  const processed = current?.items.length ?? 0;
+  const throttled = current?.items.some(row => row.failure === "rate_limited");
+  const complete = !query.isFetching && query.isSuccess && !throttled && processed === current?.total;
+  const status = query.isError ? "Scan interrupted"
+    : !query.isFetching ? (complete ? "Scan complete" : "Partial scan")
+    : !current ? "Counting repositories..."
+    : query.data ? "Refreshing results" : "Scanning repositories";
+  // Keep expanded installation drafts mounted while refreshing the same scan
+  const displayed = query.isFetching && query.data ? query.data : current;
+  const rows = (displayed?.items ?? []).map(row => compare ? assessHooks(row, row.report, row.failure, [...HANDOFF_PROFILES]) : row);
   const matches = rows.filter(row => inCategory(row, filter) &&
     row.fullName.toLowerCase().includes(search.trim().toLowerCase())).sort((a,b) => a.fullName.localeCompare(b.fullName));
+  const filtered = matches.length !== rows.length;
   const denied = matches.filter(row => row.failure === "denied").length;
   const required = snapshot.repositories.filter(repo => repo.expectations.hooks === "required").length;
   const checked = rows.flatMap(row => row.report ? [row.report.observedAt] : []).sort().at(-1);
@@ -233,8 +232,8 @@ export function HookAudit(props: Props) {
         <p>{snapshot.repositories.length} enrolled &middot; {required} require{required === 1 ? "s" : ""} hooks</p>
         {canEnroll ? <button className="audit-discover" ref={enrollmentButton} onClick={() => setEnroll(true)}>Discover repositories on GitHub</button> : null}
       </div>
-      <Button disabled={running || query.isFetching} onClick={() => { setScan(scan + 1); setRunning(true); }}>
-        <ScanSearch aria-hidden="true" size={16} />{running ? "Scanning..." : scan ? "Scan again" : "Scan repositories"}
+      <Button disabled={query.isFetching} onClick={() => setScan(scan + 1)}>
+        <ScanSearch aria-hidden="true" size={16} />{query.isFetching ? "Scanning..." : scan ? "Scan again" : "Scan repositories"}
       </Button>
     </div>
     {canEnroll && (enroll || params.has(FLEET_REVIEW_PARAM)) ? <Suspense fallback={<p role="status">Loading enrollment...</p>}>
@@ -244,6 +243,15 @@ export function HookAudit(props: Props) {
     </Suspense> : null}
     {!scan ? <p>Compare live GitHub hooks with Hookrelay routes and HQ links, including unmanaged and archived repositories. Scanning sends no pings.</p> : null}
     {scan ? <>
+      <div className="audit-progress">
+        <p role="status">
+          <span>{status}{throttled ? " GitHub rate limit reached." : null}</span>
+          {current ? <strong aria-hidden="true">{processed} of {current.total}</strong> : null}
+        </p>
+        {current && current.total > 0 ? <progress aria-label="Repositories scanned" max={current.total} value={processed}
+          aria-valuetext={processed + " of " + current.total + " repositories scanned"} /> : null}
+      </div>
+      {query.error ? <HookError error={query.error} /> : null}
       <div className="audit-filters" role="group" aria-label="Filter coverage">
         {categories.map(value => <button key={value} type="button" aria-pressed={filter === value} onClick={() => setFilter(value)}>
           <span>{value}</span><strong>{count(value)}</strong>
@@ -253,13 +261,11 @@ export function HookAudit(props: Props) {
         <Input aria-label="Search audited repositories" placeholder="Search repositories" value={search} onChange={event => setSearch(event.target.value)} />
         <label><Checkbox checked={compare} onCheckedChange={value => setCompare(value === true)} /> Flag missing Activity, Stars, or Alerts</label>
       </div>
-      <p role="status" className="hook-muted">
-        {query.isError ? "Scan interrupted" : query.isFetching || running ? "Scanning" : complete ? "Scan complete" : "Partial scan"}
-        {" "}&middot; Showing {matches.length} of {rows.length} scanned
-        {checked ? <> &middot; Last checked <HookTime value={checked} /></> : null}
-        {throttled ? " GitHub rate limit reached." : null}
-      </p>
-      {query.error ? <HookError error={query.error} /> : null}
+      {filtered || checked ? <p className="hook-muted">
+        {filtered ? <>Showing {matches.length} of {rows.length} results</> : null}
+        {filtered && checked ? " \u00b7 " : null}
+        {checked ? <>Last checked <HookTime value={checked} /></> : null}
+      </p> : null}
       {filter === "All" && denied > 0 ? <p className="audit-note">
         <TriangleAlert aria-hidden="true" size={16} />
         <span>Hookrelay was denied access to {denied} {denied === 1 ? "repository" : "repositories"}.{" "}
