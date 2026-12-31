@@ -7,6 +7,25 @@ description: Install a repository webhook, edit notification routing, and recove
 
 Open **Hooks** and select the Hookrelay connection. Viewers can inspect delivery and subscription metadata. Owners enroll connections. Operators with the relevant provider grants can review routing changes and retry exhausted deliveries.
 
+## Check repository coverage
+
+Open **Hooks > Coverage** and choose **Scan repositories**. Viewers can inspect the selected connection. The health sample above the results counts deliveries. Coverage compares GitHub installation, Hookrelay routing, and HQ repository links. Scanning sends no pings and does not change routing or expectations.
+
+1. Check the scope. The scan includes enrolled repositories across projects, even archived repositories and those with unmanaged expectations. Owners can choose **Discover repositories on GitHub** to [review enrollment](fleet-enrollment.md#review-individual-pages) for missing repositories, then scan again.
+2. Wait for the last page and check **Unverified**. Access denied, interrupted, stale, or incomplete reads leave coverage unknown. Check the Hookrelay GitHub App installation, provider grants, and workspace scope. A ready setup connection alone does not establish repository access.
+3. Choose **Missing hooks** to find repositories without hooks and routes without GitHub webhooks. A repository with only some profiles can count as covered. Turn on **Flag missing Activity, Stars, or Alerts** to include those gaps without changing expectations. Expand a repository to see each subscription alongside its GitHub hook and routing actions. Filters can overlap when an incomplete scan finds an orphan.
+4. Choose the action for the finding. Review each repository and destination before sending private activity or security alerts. Only editors with operation access and provider permission can install profiles.
+
+| Finding | Action |
+| --- | --- |
+| No hooks or a missing profile | Choose **Add Activity**, **Add Stars**, or **Add Alerts**. Select destinations, choose **Review installation**, and inspect the events and repository ID. Choose **Back to coverage** to revise the selection or **Apply setup** to install. Check installation and delivery separately. |
+| Missing GitHub hook | Use **Reinstall** with the original destinations for eligible automatic routes. Legacy or manually held receivers need their original provider workflow. |
+| Missing HQ link or disabled routing | Use **Link repository** or **Edit routing**. Inspect shared effects before saving. |
+| Orphaned hook | Match the hook ID in **GitHub webhook settings**. Hookrelay found no canonical route, alias, or retired route for this receiver. Check ownership before removal. HQ cannot delete an unowned webhook. |
+| Retired, duplicate, invalid, or mismatched receiver | Inspect the hook ID, route, and event set before using **Manage subscription** for an owned hook. Archived repositories are inspection-only for profile installation. |
+
+After each change, check the receipt and scan again before reviewing the next profile. Follow [setup recovery](#install-a-github-hook) after an interruption. [CLI and MCP audit reference](hooks-monitoring-reference.md#audit-and-repair-repository-hooks)
+
 ## Install a GitHub hook
 
 1. Choose **New GitHub hook** and select an enrolled repository. Inspect its live webhook IDs, active states, and subscribed events. Continue through pages if the inventory is incomplete.
@@ -27,7 +46,9 @@ After an interruption, reopen the saved setup review in **Operations** and choos
 
 In **Subscriptions > Edit routing**, enable or disable the subscription, choose destinations, and set optional event-type and severity filters. Use exact lowercase event types, prefixes ending in `.*`, or `*`. Separate entries with commas. Empty fields add no restriction, exclusions win, and destination filters further narrow subscription filters.
 
-Choose **Review changes**, inspect the before/after policy and affected repositories, then **Apply routing**. Disabling routing or removing its destinations affects future notifications. Queued deliveries, upstream hooks, and retained events have separate lifecycles. A conflict preserves your draft. **Load saved routing** replaces it only after a successful read. After interrupted Apply, use **Reconcile with Hookrelay** from the original operation.
+Choose **Review changes**, inspect the before/after policy and affected repositories, then **Apply routing**. Disabling routing or removing its destinations affects future notifications. Queued deliveries, upstream hooks, and retained events have separate lifecycles. After an interrupted apply, use **Reconcile with Hookrelay** from the original operation.
+
+**Refresh routing** fetches the latest settings from Hookrelay. Once you edit the form, the button changes to **Discard changes**. Choose **Keep editing** to return to your draft or **Discard and reload** to replace it and stay in the editor. If the refresh fails, HQ keeps your edits. **Close** exits the editor and asks before discarding unsaved changes.
 
 ## Resolve hook expectations
 

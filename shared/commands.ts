@@ -1,3 +1,4 @@
+import { hookAuditInput } from "./hook-audit";
 import { lifecycleConnectionInput, lifecyclePlanInput } from "./hook-lifecycle";
 import { handoffConnectionInput, handoffRepositoryInput, handoffPlanInput, handoffStatusInput } from "./hook-handoff";
 import {
@@ -23,6 +24,7 @@ import {
   hookSetupConnectionInput,
   hookGitHubInventoryInput,
   hookSetupPlanInput,
+  hookReconciliationPlanInput,
   hookSetupStatusInput,
 } from "./hook-setup";
 import { activityFeedInput, goalActivityInput } from "./activity";
@@ -993,6 +995,18 @@ export const commands = {
     title: "Read online hook setup availability and missing grants",
     readOnly: true,
   },
+  hooks_audit: {
+    schema: hookAuditInput, method: "hooksAudit", readOnly: true,
+    title: "Audit enrolled repositories for missing, disabled, mismatched, and orphaned GitHub hooks. Continue with nextCursor as after",
+  },
+  hooks_reconciliation_plan: {
+    schema: hookReconciliationPlanInput, method: "hooksReconciliationPlan", readOnly: false,
+    title: "Review one missing GitHub profile using the audited repository identity and explicit destinations",
+  },
+  hooks_reconciliation_apply: {
+    schema: hookRetryApplyInput, method: "hooksReconciliationApply", readOnly: false,
+    title: "Apply one reviewed profile installation with a fresh receiver check and durable setup receipt",
+  },
   hooks_github_inventory: {
     schema: hookGitHubInventoryInput,
     method: "hooksGitHubInventory",
@@ -1611,6 +1625,7 @@ export function commandAnnotations(name: string, readOnly: boolean) {
       "github_refresh_cancel",
       "hooks_connection_save",
       "hooks_policy_apply",
+      "hooks_reconciliation_apply",
       "hooks_setup_apply",
       "hooks_handoff_apply",
       "hooks_lifecycle_apply",
@@ -1653,15 +1668,18 @@ export function commandAnnotations(name: string, readOnly: boolean) {
         "hooks_handoff_apply",
         "hooks_handoff_reconcile",
         "hooks_setup_configuration",
+        "hooks_audit",
         "hooks_github_inventory",
         "hooks_setup_status",
         "hooks_policy_subscriptions",
         "hooks_policy_destinations",
         "hooks_policy_subscription",
         "hooks_policy_plan",
+        "hooks_reconciliation_plan",
         "hooks_setup_plan",
         "hooks_setup_reconcile",
         "hooks_policy_apply",
+        "hooks_reconciliation_apply",
         "hooks_setup_apply",
         "hooks_policy_reconcile",
         "hooks_subscriptions",
@@ -1737,9 +1755,11 @@ export function commandAnnotations(name: string, readOnly: boolean) {
         "hooks_handoff_plan",
         "hooks_handoff_apply",
         "hooks_handoff_reconcile",
+        "hooks_reconciliation_plan",
         "hooks_setup_plan",
         "hooks_setup_reconcile",
         "hooks_policy_apply",
+        "hooks_reconciliation_apply",
         "hooks_setup_apply",
         "hooks_policy_reconcile",
         "monitoring_reconcile",

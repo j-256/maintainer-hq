@@ -69,7 +69,22 @@ beforeEach(async () => {
       expect(Object.keys(fields)).not.toContain("installationToken");
       expect(Object.keys(fields)).not.toContain("registrationId");
       let result: unknown;
-      if (command === "github_repository_hooks") {
+      if (command === "github_repository_audit") {
+        inventoryReads++;
+        if (inventoryFault === "denied" || inventoryFault === "rate_limited")
+          return Response.json({ error: { code: inventoryFault, message: "private-provider-message-canary" } },
+            { status: inventoryFault === "denied" ? 403 : 429 });
+        await duringInventory?.();
+        result = {
+          authorityId, revision: 1, mode: "active", observedAt: time(),
+          repository: inventoryFault === "name" ? "wrong/name" : fields.repository,
+          nodeId: "R_test", repositoryId: 101, complete: inventoryFault !== "page",
+          routes: [], items: fields.repository === "owner/orphan" ? [{
+            id: 42, active: true, target: "orphan", events: ["push"], valid: true, resourceId: null,
+          }] : [],
+          ...(inventoryFault === "private" ? { url: "https://private.invalid/receiver" } : {}),
+        };
+      } else if (command === "github_repository_hooks") {
         inventoryReads++;
         if (inventoryFault === "denied" || inventoryFault === "rate_limited") return Response.json({ error: { code: inventoryFault, message: "private-provider-message-canary" } }, { status: inventoryFault === "denied" ? 403 : 429 });
         expect(fields.repository).toBe("owner/repo");
@@ -386,4 +401,53 @@ it.each([['denied', 'github_denied', 403], ['rate_limited', 'github_rate_limited
   expect(error.message).not.toContain("private-provider-message-canary");
   expect(error.message).not.toContain("Reconcile");
   expect(error.message).toContain(failure === "denied" ? "repository" : "limit");
+});
+
+const scan = { workspaceId: "alpha", connectionId: "hooks" };
+it("checks unmanaged and archived repositories across pages without sending provider actions", async () => {
+  await db.batch(["orphan", "second", "third", "fourth"].map(name =>
+    db.prepare("INSERT INTO repositories(id,workspace_id,full_name,description,project_id,classification,lifecycle,expectations_json,updated_at,write_id) VALUES(?,'alpha',?,'','project','reference','archived',?,?,'setup')")
+      .bind(name, "owner/" + name, JSON.stringify(DEFAULT_EXPECTATIONS), time())));
+  const first = await as("viewer").hooksAudit(scan);
+  expect(first.nextCursor).toBeTruthy();
+  const last = await as("viewer").hooksAudit({ ...scan, after: first.nextCursor });
+  expect(last.nextCursor).toBeNull();
+  const rows = [...first.items, ...last.items];
+  expect(new Set(rows.map(row => row.id)).size).toBe(5);
+  expect(rows.find(row => row.id === "orphan")).toMatchObject({ findings: ["orphan"], lifecycle: "archived" });
+  expect(rows.find(row => row.id === "repo")).toMatchObject({ findings: ["missing"], expectation: "unmanaged" });
+  expect(calls).toBe(0);
+});
+it.each(["private", "name", "denied", "rate_limited", "page"] as const)("never reports missing hooks for %s reads", async fault => {
+  inventoryFault = fault;
+  const result = await as().hooksAudit(scan);
+  expect(result.items[0]?.failure).toBe(fault === "private" || fault === "name" ? "unavailable" : fault === "page" ? "limited" : fault);
+  expect(result.items[0]?.findings).not.toContain("missing");
+  expect(result.items[0]?.absent).toEqual([]);
+  expect(JSON.stringify(result)).not.toMatch(/private-provider|private.invalid/);
+});
+it("guards the workspace and rejects a repository change during the audit", async () => {
+  await expect(as("other").hooksAudit(scan)).rejects.toMatchObject({ code: "not_found" });
+  await expect(as().hooksAudit({ ...scan, repositoryId: "unknown" })).rejects.toMatchObject({ code: "not_found" });
+  expect(inventoryReads).toBe(0);
+  duringInventory = () => db.prepare("UPDATE repositories SET revision=revision+1").run().then(() => {});
+  await expect(as().hooksAudit(scan)).rejects.toMatchObject({ code: "revision_conflict" });
+});
+it("binds a reviewed missing profile to the recorded GitHub identity and original actor", async () => {
+  const { events: _events, name: _name, ...common } = input;
+  const fields = { ...common, audit: { profile: "stars", repositoryId: 101, nodeId: "R_test" }, reviewId: crypto.randomUUID() };
+  await expect(as("viewer").hooksReconciliationPlan(fields)).rejects.toThrow();
+  await db.prepare("INSERT INTO github_repository_identities VALUES('alpha','hooks','repo','R_test','owner/repo',?)").bind(time()).run();
+  await expect(as().hooksReconciliationPlan({ ...fields, audit: { ...fields.audit, nodeId: "R_other" } })).rejects.toMatchObject({ code: "revision_conflict" });
+  const review = await as().hooksReconciliationPlan(fields);
+  expect(review.provider).toMatchObject({ events: ["star"], name: "github:owner/repo:stars", status: "ready" });
+  expect(calls).toBe(0);
+  const apply = { workspaceId: "alpha", planId: review.id, fingerprint: review.fingerprint };
+  await expect(as("operator").hooksReconciliationApply(apply)).rejects.toThrow();
+  const saved = await as().hooksReconciliationApply(apply);
+  expect(saved.provider?.webhookInstalled).toBe(true);
+  expect(await as().hooksReconciliationApply(apply)).toEqual(saved);
+  expect(calls).toBe(1);
+  expect(commandAnnotations("hooks_audit", commands.hooks_audit.readOnly)).toMatchObject({ openWorldHint: true, readOnlyHint: true });
+  expect(commandAnnotations("hooks_reconciliation_apply", false)).toMatchObject({ destructiveHint: true });
 });

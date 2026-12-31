@@ -67,10 +67,10 @@ test("enrolls connection metadata, guards drafts, and reloads saved settings aft
     "Unsaved draft",
   );
   state.rejectRead = true;
-  await dialog.getByRole("button", { name: "Load saved settings" }).click();
+  await dialog.getByRole("button", { name: "Discard changes" }).click();
   await page
     .getByRole("alertdialog")
-    .getByRole("button", { name: "Load saved settings" })
+    .getByRole("button", { name: "Discard and reload" })
     .click();
   await expect(dialog.getByRole("alert")).toContainText(
     "Synthetic read failure",
@@ -79,10 +79,10 @@ test("enrolls connection metadata, guards drafts, and reloads saved settings aft
     "Unsaved draft",
   );
   state.rejectRead = false;
-  await dialog.getByRole("button", { name: "Load saved settings" }).click();
+  await dialog.getByRole("button", { name: "Discard changes" }).click();
   await page
     .getByRole("alertdialog")
-    .getByRole("button", { name: "Load saved settings" })
+    .getByRole("button", { name: "Discard and reload" })
     .click();
   await expect(dialog.getByLabel("Connection name")).toHaveValue(
     "Saved elsewhere",
@@ -101,7 +101,7 @@ test("shows sample coverage, bounded empty pages, addressable filters, and accou
 }) => {
   const state = await mockHooks(page);
   await page.goto(URL);
-  await expect(page.getByText(/Limited sample: latest/)).toBeVisible();
+  await expect(page.getByText(/Limited sample of the last/)).toBeVisible();
   await page
     .getByText("Recent operational signals (1)", { exact: true })
     .click();
@@ -208,7 +208,7 @@ test("identifies a complete retained count without calling it a truncated sample
       exact: true,
     }),
   ).toHaveText("1");
-  await expect(summary).toContainText("All 1 retained deliveries");
+  await expect(summary).toContainText("1 retained delivery");
   await expect(summary).not.toContainText("Older failures may be outside");
 });
 
@@ -232,10 +232,10 @@ test("associates a subscription with a standalone project and restores keyboard 
   await expect(
     dialog.getByRole("combobox", { name: "Primary project" }),
   ).toHaveText("Standalone service");
-  await dialog.getByRole("button", { name: "Load saved association" }).click();
+  await dialog.getByRole("button", { name: "Discard changes" }).click();
   await page
     .getByRole("alertdialog")
-    .getByRole("button", { name: "Load saved association" })
+    .getByRole("button", { name: "Discard and reload" })
     .click();
   await expect(
     dialog.getByRole("combobox", { name: "Primary project" }),

@@ -649,7 +649,7 @@ export class HookPolicies {
           response.result.receipt!.revision +
           " for " +
           baseline.resourceName +
-          ". This changes future ingress, not queued deliveries or the upstream webhook.",
+          ". The new routing applies to future events only.",
         response.result,
       );
     } catch (error) {

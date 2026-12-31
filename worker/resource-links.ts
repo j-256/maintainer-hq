@@ -233,7 +233,7 @@ export class ResourceLinksService {
     if (connection.revision !== parsed.connectionRevision) {
       throw new DomainError(
         "revision_conflict",
-        "The resource connection changed. Load saved links and review the connection again.",
+        "The resource connection changed. Refresh links and check the connection again.",
         409,
       );
     }
@@ -338,7 +338,7 @@ export class ResourceLinksService {
     if (!result[0]!.meta.changes) {
       throw new DomainError(
         "revision_conflict",
-        "Repository links, access, or capacity changed. Keep your draft and load saved links before trying again.",
+        "Repository links, access, or capacity changed. Check the current links before trying again.",
         409,
       );
     }

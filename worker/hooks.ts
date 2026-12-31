@@ -221,7 +221,7 @@ export class HooksService {
     if (!results[0]!.meta.changes)
       throw new DomainError(
         "revision_conflict",
-        "Connection, project, capacity, or access changed. Load saved settings before saving again; keep your draft.",
+        "Connection, project, capacity, or access changed. Your edits are still here. Copy anything you want to keep before discarding changes to reload settings.",
         409,
       );
     return this.describe(

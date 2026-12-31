@@ -134,8 +134,8 @@ export function HookPolicyReviewDialog({
           </AlertDialogTitle>
           <AlertDialogDescription>
             {accepted
-              ? "Hookrelay durably accepted this configuration. Notification delivery is a separate outcome."
-              : "Apply changes how future events route through this subscription. It does not replay events, cancel queued deliveries, or edit the upstream webhook."}
+              ? "Hookrelay saved the routing changes. Check Deliveries to verify notifications."
+              : "These changes affect future events only. Past events, queued deliveries, and the original webhook stay unchanged."}
           </AlertDialogDescription>
         </AlertDialogHeader>
         {query.isPending ? (
@@ -184,8 +184,7 @@ export function HookPolicyReviewDialog({
             ) : null}
             {!data.operation ? (
               <p className="hook-muted">
-                This changes the subscription wherever it is used, not just one
-                linked repository.
+                Changes apply to every repository that uses this subscription.
               </p>
             ) : null}
             {provider ? (
@@ -211,7 +210,7 @@ export function HookPolicyReviewDialog({
             (expired || !provider || provider.status !== "ready") ? (
               <p className="hook-notice">
                 {expired
-                  ? "This review expired. Return to the editor, load saved routing, and prepare a new review."
+                  ? "This review expired. Copy any edits you need, then discard changes to reload routing and start a new review."
                   : "This review is not ready to apply. Return to the editor to prepare it again."}
               </p>
             ) : null}

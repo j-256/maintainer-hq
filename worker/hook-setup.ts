@@ -1,3 +1,4 @@
+import { auditGuard, PROFILE_EVENTS, profileName } from "../shared/hook-audit";
 import { z } from "zod";
 import { CAPABILITY, LIMITS } from "../shared/domain";
 import {
@@ -10,6 +11,7 @@ import {
   hookSetupConnectionInput,
   hookGitHubInventoryInput,
   hookSetupPlanInput,
+  hookReconciliationPlanInput,
   hookSetupReceiptSchema,
   hookSetupStatusInput,
   type HookSetupReceipt,
@@ -31,6 +33,7 @@ import type { WorkspaceService } from "./service";
 
 const reviewedSchema = hookSetupPlanInput
   .extend({
+    audit: auditGuard.optional(),
     memberRevision: z.number().int().positive(),
     tokenId: z.string().nullable(),
     repositoryName: z.string(),
@@ -203,6 +206,7 @@ export class HookSetup {
       connectionName: reviewed.connectionName,
       repositoryId: reviewed.repositoryId,
       repositoryName: reviewed.repositoryName,
+      audit: reviewed.audit,
       createdAt: row.created_at,
       expiresAt: row.expires_at,
       actorMatches:
@@ -250,6 +254,7 @@ export class HookSetup {
       repository.projectId !== reviewed.projectId
     )
       this.conflict();
+    if (reviewed.audit) await this.verifyIdentity(reviewed.workspaceId, reviewed.repositoryId, reviewed.audit.nodeId);
     const { row, provider } = await this.hooks.active(
       reviewed.workspaceId,
       reviewed.connectionId,
@@ -282,9 +287,15 @@ export class HookSetup {
       throw new HookProviderError("metadata_invalid");
     }
   }
-  async plan(input: unknown) {
-    const fields = hookSetupPlanInput.parse(input);
-    const { workspaceId, connectionId, reviewId } = fields;
+  async verifyIdentity(workspaceId: string, repositoryId: string, githubId: string) {
+    const conflict = await this.db.prepare(`SELECT 1 FROM repositories r WHERE workspace_id=? AND id=? AND (
+      lifecycle='archived' OR EXISTS(SELECT 1 FROM github_repository_identities WHERE workspace_id=r.workspace_id
+        AND repository_id=r.id AND github_id<>?))`).bind(workspaceId, repositoryId, githubId).first();
+    if (conflict) this.conflict();
+  }
+  async plan(input: unknown, reconciliation = false) {
+    const selection = reconciliation ? hookReconciliationPlanInput.parse(input) : hookSetupPlanInput.parse(input);
+    const { workspaceId, connectionId, reviewId } = selection;
     const memberRevision = await authorizeHooks(
       this.context,
       workspaceId,
@@ -295,10 +306,16 @@ export class HookSetup {
       .prepare(
         "SELECT full_name AS fullName,revision,project_id AS projectId FROM repositories WHERE workspace_id=? AND id=?",
       )
-      .bind(workspaceId, fields.repositoryId)
+      .bind(workspaceId, selection.repositoryId)
       .first<{ fullName: string; revision: number; projectId: string }>();
-    if (!repository || repository.revision !== fields.repositoryRevision)
+    if (!repository || repository.revision !== selection.repositoryRevision)
       this.conflict();
+    const audit = "audit" in selection ? selection.audit : undefined;
+    if (audit) await this.verifyIdentity(workspaceId, selection.repositoryId, audit.nodeId);
+    const fields = "audit" in selection ? {
+      ...selection, name: profileName(repository.fullName, selection.audit.profile),
+      events: [...PROFILE_EVENTS[selection.audit.profile]],
+    } : selection;
     const { row: connection, provider } = await this.hooks.active(
       workspaceId,
       connectionId,
@@ -374,6 +391,7 @@ export class HookSetup {
         name: fields.name,
         repository: repository.fullName,
         events: fields.events,
+        audit,
         sinks: fields.sinks,
       },
     );
@@ -536,7 +554,7 @@ export class HookSetup {
         ),
     ]);
   }
-  async apply(input: unknown) {
+  async apply(input: unknown, reconciliation = false) {
     const started = Date.now();
     const { workspaceId, planId, fingerprint } =
       hookRetryApplyInput.parse(input);
@@ -546,6 +564,7 @@ export class HookSetup {
     if (
       row.fingerprint !== fingerprint ||
       row.actor_subject !== this.context.principal.subject ||
+      (reconciliation && !reviewed.audit) ||
       reviewed.tokenId !== (this.context.principal.tokenId ?? null)
     )
       this.conflict();

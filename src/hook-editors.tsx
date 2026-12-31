@@ -29,16 +29,7 @@ import {
   DialogHeader,
   DialogTitle,
 } from "./components/ui/dialog";
-import {
-  AlertDialog,
-  AlertDialogAction,
-  AlertDialogCancel,
-  AlertDialogContent,
-  AlertDialogDescription,
-  AlertDialogFooter,
-  AlertDialogHeader,
-  AlertDialogTitle,
-} from "./components/ui/alert-dialog";
+import { DraftRefresh } from "./draft-refresh";
 import { DiscardDialog, useCloseGuard } from "./source-editor";
 import {
   HookError,
@@ -104,9 +95,10 @@ export function HookConnectionEditor({
   const [base, setBase] = useState(initial);
   const [draft, setDraft] = useState(() => fields(initial));
   const [connectionId] = useState(() => initial?.id ?? crypto.randomUUID());
-  const [busy, setBusy] = useState(false);
+  const [submitting, setSubmitting] = useState(false);
+  const [refreshing, setRefreshing] = useState(false);
+  const busy = refreshing || submitting;
   const [error, setError] = useState<unknown>(null);
-  const [reload, setReload] = useState(false);
   const form = useRef<HTMLFormElement>(null);
   const client = useQueryClient();
   const workspaceId = snapshot.workspace.id;
@@ -127,7 +119,7 @@ export function HookConnectionEditor({
     !references.data.some((value) => value.id === draft.providerRef),
   );
   async function loadSaved() {
-    setBusy(true);
+    setRefreshing(true);
     setError(null);
     try {
       const saved = await command<HookConnection[]>(
@@ -146,7 +138,7 @@ export function HookConnectionEditor({
     } catch (failure) {
       setError(failure);
     } finally {
-      setBusy(false);
+      setRefreshing(false);
     }
   }
   async function save(event: FormEvent) {
@@ -164,7 +156,7 @@ export function HookConnectionEditor({
         ?.focus();
       return;
     }
-    setBusy(true);
+    setSubmitting(true);
     setError(null);
     try {
       const saved = await command<HookConnection>(
@@ -187,7 +179,7 @@ export function HookConnectionEditor({
         queryKey: ["hooks", workspaceId, "connections"],
       });
     } finally {
-      setBusy(false);
+      setSubmitting(false);
     }
   }
   return (
@@ -314,20 +306,21 @@ export function HookConnectionEditor({
             </Disclosure>
             {initial && base && initial.revision > base.revision ? (
               <p className="hook-notice" role="status">
-                Settings changed elsewhere. Your draft is preserved; load the
-                saved version before saving again.
+                Settings changed elsewhere.{" "}
+                {dirty
+                  ? "Copy any edits you want to keep, then discard changes to reload settings."
+                  : "Refresh settings to see the latest version."}
               </p>
             ) : null}
             <div className="hook-actions">
               {initial ? (
-                <Button
-                  type="button"
-                  variant="ghost"
+                <DraftRefresh
+                  subject="settings"
+                  dirty={dirty}
                   disabled={busy}
-                  onClick={() => setReload(true)}
-                >
-                  Load saved settings
-                </Button>
+                  refreshing={refreshing}
+                  onRefresh={loadSaved}
+                />
               ) : null}
               <Button
                 type="button"
@@ -341,30 +334,13 @@ export function HookConnectionEditor({
                 type="submit"
                 disabled={busy || (!dirty && Boolean(initial))}
               >
-                {busy ? "Saving..." : "Save connection"}
+                {submitting ? "Saving..." : "Save connection"}
               </Button>
             </div>
           </form>
         </DialogContent>
       </Dialog>
       <DiscardDialog guard={guard} busy={busy} />
-      <AlertDialog open={reload} onOpenChange={setReload}>
-        <AlertDialogContent>
-          <AlertDialogHeader>
-            <AlertDialogTitle>Replace this draft?</AlertDialogTitle>
-            <AlertDialogDescription>
-              Fetch the latest saved connection and replace your unsaved edits
-              only if that read succeeds.
-            </AlertDialogDescription>
-          </AlertDialogHeader>
-          <AlertDialogFooter>
-            <AlertDialogCancel>Keep editing</AlertDialogCancel>
-            <AlertDialogAction onClick={() => void loadSaved()}>
-              Load saved settings
-            </AlertDialogAction>
-          </AlertDialogFooter>
-        </AlertDialogContent>
-      </AlertDialog>
     </>
   );
 }
